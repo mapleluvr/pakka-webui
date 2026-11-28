@@ -4,6 +4,8 @@ Pakka 的独立 WebUI 与通用 UI 插件宿主。采用的产品与架构见 [W
 
 ## 当前交付
 
+[工作目录选择器](changes/personal-directories.md)：位置、地址、面包屑与当前目录筛选；桌面并排、手机横向位置栏，选择草稿与最终保存分开。
+
 [Conversation 笔记与置顶](changes/conversation-notebook.md)：顶部图标打开独立笔记和原文置顶；个人模式不装配人类聊天。当前固定应用要求 services 7 / workbench 3 / extensions 3。
 
 [工具调用目录](changes/tool-call-directory.md)用命令或路径区分每次调用；展开后在同一面板查看输入和输出，codemode 默认先读结果。扩展可通过 [UI SDK](development/UI-SDK.md#可复用的-svg-图标)复用相同的 SVG 图标。
