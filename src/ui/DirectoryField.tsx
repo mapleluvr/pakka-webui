@@ -287,7 +287,7 @@ export function DirectoryField({
                 onClick={() => void browse("")}
               >
                 <FolderIcon />
-                <span>默认目录</span>
+                <span>获准位置</span>
               </button>
               {view?.roots.map((path) => (
                 <button
