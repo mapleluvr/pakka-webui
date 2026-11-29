@@ -5,6 +5,8 @@ import {
   publicEdit,
   record,
   replaceField,
+  discardField,
+  fieldControls,
   starts,
   valueAt,
   type FieldChange,
@@ -76,7 +78,8 @@ export function AdvancedModelFields({
   update(d: Draft | null): void;
   onChange(): void;
 }) {
-  const { base, target, changes } = draft,
+  const { base, target } = draft,
+    changes = fieldControls(draft.changes),
     provider = !modelLayer(target.layer),
     override = target.layer === "override" || target.layer === "new-override",
     regular = { provider, nonChat, compatApi: api };
@@ -316,7 +319,7 @@ export function AdvancedModelFields({
     });
     commit(
       replaceField(
-        changes,
+        draft.changes,
         { path, nativeType: type, value, text, error: problem },
         original,
       ),
@@ -358,7 +361,7 @@ export function AdvancedModelFields({
     });
   }
   function undo(row: NativeRow) {
-    commit(changes.filter((c) => !same(c.path, row.path)));
+    commit(discardField(draft.changes, row.path));
     if (row.original === undefined) {
       returnTo.current = row.path.slice(0, -1);
       close();
@@ -424,7 +427,7 @@ export function AdvancedModelFields({
                 });
                 commit(
                   replaceField(
-                    changes,
+                    draft.changes,
                     {
                       path: active.path,
                       removal: "local",

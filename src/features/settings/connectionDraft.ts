@@ -5,6 +5,8 @@ import type {
 } from "@pakka/protocol/webui";
 import {
   applyFields,
+  fieldControls,
+  fieldValue,
   publicEdit,
   record,
   valueAt,
@@ -85,7 +87,8 @@ export function prepareDraft(
     ),
     key = provider.trim(),
     id = model.trim();
-  if (d.changes.some((c) => c.error)) throw Error("请修正下方标出的字段。");
+  if (fieldControls(d.changes).some((c) => c.error))
+    throw Error("请修正下方标出的字段。");
   if (!key) throw Error("请填写提供商 ID。");
   if (!newProvider(layer) && !Object.hasOwn(ctx.providers, key))
     throw Error("此提供商已不在当前配置中，请重新选择。");
@@ -139,11 +142,12 @@ export function prepareDraft(
     if (!d.changes.length) throw Error("请先修改要覆盖的字段。");
     edits = [{ path: ctx.path, value: data }];
   } else
-    edits = d.changes.map((c) =>
-      c.value === undefined
+    edits = d.changes.map((c) => {
+      const value = fieldValue(c);
+      return value === undefined
         ? { path: [...ctx.path, ...c.path], remove: true }
-        : { path: [...ctx.path, ...c.path], value: c.value },
-    );
+        : { path: [...ctx.path, ...c.path], value };
+    });
   if (!edits.length) throw Error("没有待保存的修改。");
   if (edits.length > 64) throw Error("单次最多 64 项修改，请撤下多余修改。");
   for (const edit of edits) publicEdit(d.base, edit);

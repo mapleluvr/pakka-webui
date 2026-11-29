@@ -5,6 +5,7 @@ import {
 } from "@pakka/protocol/webui";
 import {
   applyFields,
+  fieldControls,
   managed,
   overlaps,
   publicEdit,
@@ -32,13 +33,7 @@ export const referenceLabels: Record<ModelReferenceField, string> = {
 export const referenceGroups = [
   {
     label: "名称与能力",
-    keys: [
-      "name",
-      "reasoning",
-      "input",
-      "contextWindow",
-      "maxTokens",
-    ],
+    keys: ["name", "reasoning", "input", "contextWindow", "maxTokens"],
   },
   {
     label: "请求设置",
@@ -168,7 +163,9 @@ export function undoReference(draft: Draft, undo: ReferenceUndo) {
   for (const field of undo.fields) {
     if (
       !sameJson(current[field.key], field.after) ||
-      changes.some((c) => overlaps(c.path, [field.key]) && c.error)
+      fieldControls(changes).some(
+        (c) => overlaps(c.path, [field.key]) && c.error,
+      )
     ) {
       kept++;
       continue;

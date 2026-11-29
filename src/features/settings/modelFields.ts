@@ -142,6 +142,8 @@ export type NativeValueType = "text" | "number" | "boolean" | "null" | "json";
 export interface FieldChange {
   nativeType?: NativeValueType;
   path: Path;
+  /** Leaf input buffers relative to the editor root, not additional wire edits. */
+  inputs?: FieldChange[];
   removal?: "local";
   value?: Json;
   text?: string;
@@ -151,14 +153,67 @@ export function replaceField(
   changes: FieldChange[],
   change: FieldChange,
   original: Json | undefined,
-) {
+): FieldChange[] {
   const same = (p: Path) => JSON.stringify(p) === JSON.stringify(change.path);
+  const parent = changes.find(
+    (c) => !same(c.path) && starts(change.path, c.path),
+  );
+  if (parent) {
+    const relative = change.path.slice(parent.path.length);
+    if (
+      parent.value !== undefined &&
+      (parent.value === null ||
+        typeof parent.value !== "object" ||
+        Array.isArray(parent.value))
+    )
+      throw Error("请先撤下父项修改。");
+    const inputs = replaceField(
+      parent.inputs ?? [],
+      change,
+      valueAt(parent.value, relative),
+    );
+    return changes.map((c) => (c === parent ? { ...parent, inputs } : c));
+  }
   if (changes.some((c) => !same(c.path) && overlaps(c.path, change.path)))
     throw Error("此路径与待保存修改的父项或子项冲突，请先撤下原修改。");
   const next = changes.filter((c) => !same(c.path));
-  if (change.error || JSON.stringify(original) !== JSON.stringify(change.value))
+  const prior = changes.find((c) => same(c.path));
+  if (change.error)
+    next.push({ ...change, value: prior ? fieldValue(prior) : original });
+  else if (JSON.stringify(original) !== JSON.stringify(change.value))
     next.push(change);
   return next;
+}
+/** A parent replacement owns its child edits. Only the composed parent is submitted. */
+export function fieldValue(change: FieldChange): Json | undefined {
+  if (!change.inputs?.length) return change.value;
+  return applyFields(
+    change.value,
+    change.inputs.map((c) => ({
+      path: c.path.slice(change.path.length),
+      value: fieldValue(c),
+    })),
+  );
+}
+export function fieldControls(changes: FieldChange[]): FieldChange[] {
+  return changes.flatMap((c) =>
+    c.inputs?.length
+      ? [
+          { ...c, value: fieldValue(c), text: undefined },
+          ...fieldControls(c.inputs),
+        ]
+      : [c],
+  );
+}
+export function discardField(
+  changes: FieldChange[],
+  path: Path,
+): FieldChange[] {
+  return changes
+    .filter((c) => JSON.stringify(c.path) !== JSON.stringify(path))
+    .map((c) =>
+      c.inputs ? { ...c, inputs: discardField(c.inputs, path) } : c,
+    );
 }
 export function applyFields(
   base: Json | undefined,
@@ -172,8 +227,9 @@ export function applyFields(
       node = node[key] as Record<string, Json>;
     }
     const last = change.path.at(-1)!;
-    if (change.value === undefined) delete node[last];
-    else node[last] = change.value;
+    const value = fieldValue(change);
+    if (value === undefined) delete node[last];
+    else node[last] = structuredClone(value);
   }
   return root;
 }

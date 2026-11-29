@@ -18,6 +18,8 @@ import {
   publicValue,
   record,
   replaceField,
+  fieldControls,
+  discardField,
   valueAt,
   type Json,
 } from "./modelFields.js";
@@ -73,12 +75,14 @@ export function ModelConnectionsView(props: UiViewProps<PakkaConnection>) {
       <p className="muted">
         管理本实例的提供商与模型。在对话里选用模型，在个人设置里选择新对话的默认模型。
       </p>
-      {!state.view && state.error && (
+      {(!state.view || state.pageFeedback) && state.error && (
         <p className="error-text" role="alert">
           {state.error}
         </p>
       )}
-      {!state.view && state.message && <p role="status">{state.message}</p>}
+      {(!state.view || state.pageFeedback) && state.message && (
+        <p role="status">{state.message}</p>
+      )}
       {state.pending && (
         <section className="surface flow compact">
           <p>
@@ -140,6 +144,7 @@ function ConnectionEditor({
   // Keep path resolution on the original document until the draft is explicitly discarded.
   const base = draft?.base ?? view,
     changes = draft?.changes ?? [],
+    controls = fieldControls(changes),
     ctx = locate(base, target),
     { layer, provider, model } = target;
   const create = newProvider(layer),
@@ -242,7 +247,7 @@ function ConnectionEditor({
   const compatApi = !isModel && compatFilter ? compatFilter : api;
   const form: ModelForm = {
     regular: (p) => {
-      const c = changes.find(
+      const c = controls.find(
         (c) => JSON.stringify(c.path) === JSON.stringify(p),
       );
       return regularLeaf(
@@ -254,7 +259,7 @@ function ConnectionEditor({
     },
     value: (p) => valueAt(data, p),
     change: (p) =>
-      changes.find((c) => JSON.stringify(c.path) === JSON.stringify(p)),
+      controls.find((c) => JSON.stringify(c.path) === JSON.stringify(p)),
     protected: (p) => managed(base, [...ctx.path, ...p]),
     set: (p, v, text, problem) => {
       state.clearFeedback();
@@ -446,16 +451,16 @@ function ConnectionEditor({
                 ? "正在处理配置…"
                 : state.pending
                   ? "保存结果待确认，请查看这次保存结果。"
-                  : state.message ||
+                  : (!state.pageFeedback && state.message) ||
                     (draft
                       ? "有未保存的修改"
                       : create || layer.startsWith("new-")
                         ? "填写后保存"
                         : "没有未保存的修改")}
             </small>
-            {(state.error || error) && (
+            {((!state.pageFeedback && state.error) || error) && (
               <small role="alert" className="error-text">
-                {state.error || error}
+                {(!state.pageFeedback && state.error) || error}
               </small>
             )}
             {issue && <small>{issue}</small>}
@@ -865,7 +870,7 @@ function ConnectionEditor({
             <summary>查看待保存的修改（{changes.length} 项字段）</summary>
 
             <ul className="change-list">
-              {changes.map((c) => (
+              {controls.map((c) => (
                 <li key={JSON.stringify(c.path)}>
                   <code>
                     {c.path
@@ -883,7 +888,7 @@ function ConnectionEditor({
                   <button
                     disabled={locked}
                     onClick={() => {
-                      const left = changes.filter((e) => e !== c);
+                      const left = discardField(changes, c.path);
                       retain(
                         left.length || create || layer.startsWith("new-")
                           ? { ...draft, changes: left }
