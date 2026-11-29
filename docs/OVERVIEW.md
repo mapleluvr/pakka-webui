@@ -4,11 +4,13 @@ Pakka 的独立 WebUI 与通用 UI 插件宿主。采用的产品与架构见 [W
 
 ## 当前交付
 
+[模型配置参考](changes/model-reference.md)：模型编辑页搜索 pi.dev、比较来源、选择字段、应用与撤销草稿，沿用配置保存流程。
+
 [工作目录选择器](changes/personal-directories.md)：位置、地址、面包屑与当前目录筛选；桌面并排、手机横向位置栏，选择草稿与最终保存分开。
 
 [Conversation 笔记与置顶](changes/conversation-notebook.md)：顶部图标打开独立笔记和原文置顶；个人模式不装配人类聊天。当前固定应用要求 services 7 / workbench 3 / extensions 3。
 
-[工具调用目录](changes/tool-call-directory.md)用命令或路径区分每次调用；展开后在同一面板查看输入和输出，codemode 默认先读结果。扩展可通过 [UI SDK](development/UI-SDK.md#可复用的-svg-图标)复用相同的 SVG 图标。
+[工具调用目录](changes/tool-call-directory.md)按正文间同来源活动跨 taskId 分段，用命令或路径区分每次调用；展开后在同一面板查看输入和输出，codemode 默认先读结果。扩展可通过 [UI SDK](development/UI-SDK.md#可复用的-svg-图标)复用相同的 SVG 图标。
 
 [Thinking 级别选择](changes/thinking-picker.md)紧贴输入区按钮展开，列出当前模型支持的级别；`/thinking` 也打开此菜单。
 
@@ -28,7 +30,7 @@ Pakka 的独立 WebUI 与通用 UI 插件宿主。采用的产品与架构见 [W
 
 [紧凑对话阅读与输入](changes/compact-conversation.md)按正文之间的活动段收起工具与 Thinking，桌面侧栏保留可调边界，输入面板由悬浮输入设计接续。工作台与插件共用[应用内操作反馈](changes/transient-notices.md)：短提示说明刚发生的变化，个人组织与消息投递的待确认状态仍在所属页面查询。本仓实现与默认产品的固定归档分别交付。
 
-[提供商与模型编辑器](changes/model-connections-editor.md)分别处理新端点、目录模型覆盖和模型定义，提供协议选择、兼容项、Thinking 映射与分级采样表单。
+[提供商与模型编辑器](changes/model-connections-editor.md)分别处理新端点、目录模型覆盖和模型定义，提供常驻保存、可独立填写的连接信息与首个模型流程，以及协议、兼容项、Thinking 映射与分级采样表单。
 
 最终 Node 24 空目录安装、headless 依赖隔离、公开 SDK 消费、默认登录/输入、390px、TLS 代理、原 Session 跨兼容前端 A → B → A、Files 插件及退出清理已核对。[阶段 5](verification/PHASE-5.md)记录固定候选与完整结果，[覆盖接续](https://github.com/mapleluvr/pakka/blob/pakka/independent-webui-seams/docs/verification/WEBUI-COVERAGE-TRANSITION.md)说明旧检查的逐项处理。前端应用和 SDK 由本仓维护，Node 装配与服务仍由 Pakka 维护。
 

@@ -25,11 +25,13 @@ export function TextField({
   path,
   label,
   numeric = false,
+  placeholder,
 }: {
   form: ModelForm;
   path: Path;
   label: string;
   numeric?: boolean;
+  placeholder?: string;
 }) {
   const change = form.change(path),
     value = form.value(path),
@@ -42,7 +44,7 @@ export function TextField({
         aria-label={label}
         disabled={managed}
         value={change?.text ?? String(value ?? "")}
-        placeholder={managed ? "由宿主管理" : "使用原生规则"}
+        placeholder={managed ? "由宿主管理" : (placeholder ?? "使用原生规则")}
         onChange={(e) => {
           const text = e.target.value,
             v = text.trim();

@@ -227,6 +227,126 @@ test("each heuristic can identify a series without crossing families", () => {
     [2, 1],
   );
 });
+test("consecutive tool rounds share one activity until visible content, with stable call identities", () => {
+  const rounds = [2, 4, 1].flatMap((count, round) => {
+    const calls = Array.from({ length: count }, (_, i) =>
+      tool(`${round}-${i}`),
+    );
+    return [
+      {
+        id: `a${round}`,
+        conversationId: "c",
+        taskId: `generation-${round}`,
+        messages: [{ role: "assistant", content: [thought(""), ...calls] }],
+      },
+      ...calls.map((call, i) => ({
+        id: `r${round}-${i}`,
+        conversationId: "c",
+        taskId: `execution-${round}-${i}`,
+        messages: [
+          {
+            role: "toolResult",
+            toolCallId: call.id,
+            toolName: call.name,
+            content: `result ${call.id}`,
+          },
+        ],
+      })),
+    ];
+  });
+  const rows = transcriptRows(rounds, undefined, target);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].label, "Done (7 tool calls)");
+  assert.deepEqual(
+    rows[0].items.map((x) => [x.entryId, x.tool.callId, x.tool.result.content]),
+    rounds
+      .filter((e) => e.id.startsWith("a"))
+      .flatMap((e) =>
+        e.messages[0].content
+          .filter((p) => p.type === "toolCall")
+          .map((p) => [e.id, p.id, `result ${p.id}`]),
+      ),
+  );
+  const live = transcriptRows(
+    rounds,
+    {
+      busy: true,
+      tools: [
+        {
+          callId: "next",
+          name: "read",
+          taskId: "next-execution",
+          status: "running",
+        },
+      ],
+    },
+    target,
+  );
+  assert.equal(live.length, 1);
+  assert.equal(live[0].label, "Running (8 tool calls, read)");
+  assert.equal(live[0].key, rows[0].key);
+  const complete = transcriptRows(
+    [
+      ...rounds,
+      {
+        id: "final",
+        conversationId: "c",
+        taskId: "final-generation",
+        messages: [{ role: "assistant", content: "Finished" }],
+      },
+    ],
+    { busy: false, tools: [] },
+    target,
+  );
+  assert.equal(complete[0].key, rows[0].key);
+  assert.equal(complete[0].label, "Done (7 tool calls)");
+  assert.equal(complete[1].kind, "message");
+});
+test("activity boundaries retain visible bodies, sources and explicit stops across internal tasks", () => {
+  const first = { ...entry(t("a"), 0), taskId: "first" };
+  const next = { ...entry(t("b"), 2), taskId: "next" };
+  for (const boundary of [
+    entry({ role: "assistant", content: "Commentary" }, 1),
+    entry({ role: "user", content: "New input" }, 1),
+    {
+      ...entry({ role: "assistant", content: [] }, 1),
+      display: { text: "Card" },
+    },
+  ]) {
+    const rows = transcriptRows([first, boundary, next], undefined, target);
+    assert.equal(rows.length, 3);
+    assert.equal(rows[0].label, "Done (1 tool call)");
+    assert.equal(rows[2].label, "Done (1 tool call)");
+  }
+  assert.equal(
+    transcriptRows(
+      [first, { ...next, sourceConversationId: "other" }],
+      undefined,
+      target,
+    ).length,
+    2,
+  );
+  const stopped = transcriptRows(
+    [
+      first,
+      entry(
+        {
+          role: "assistant",
+          content: [],
+          stopReason: "aborted",
+          errorMessage: "Stopped",
+        },
+        1,
+      ),
+      next,
+    ],
+    undefined,
+    target,
+  );
+  assert.equal(stopped.length, 2);
+  assert.equal(stopped[0].phase, "Stopped");
+  assert.equal(stopped[1].label, "Done (1 tool call)");
+});
 test("unfamiliar network failures and unrelated status errors keep useful fallback and exact diagnostic", () => {
   for (const raw of [
     "socket hang up before response headers",

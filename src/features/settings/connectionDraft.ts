@@ -33,7 +33,7 @@ export interface Draft {
 }
 export const labels: Record<Layer, string> = {
   "new-provider": "新建提供商",
-  "provider-override": "覆盖已有提供商",
+  "provider-override": "配置目录提供商",
   provider: "提供商设置",
   "new-definition": "添加模型定义",
   "new-override": "覆盖目录模型",
@@ -86,7 +86,7 @@ export function prepareDraft(
     key = provider.trim(),
     id = model.trim();
   if (d.changes.some((c) => c.error)) throw Error("请修正下方标出的字段。");
-  if (!key) throw Error("请输入 提供商 ID。");
+  if (!key) throw Error("请填写提供商 ID。");
   if (!newProvider(layer) && !Object.hasOwn(ctx.providers, key))
     throw Error("此提供商已不在当前配置中，请重新选择。");
   if (newProvider(layer) && Object.hasOwn(ctx.providers, key))
@@ -95,11 +95,11 @@ export function prepareDraft(
     layer === "new-provider" &&
     catalog?.models.some((m) => m.provider === key)
   )
-    throw Error("目录已有此提供商，请选择「覆盖已有提供商」。");
+    throw Error("目录已有此提供商，请选择「配置目录提供商」。");
   if (layer === "new-provider" && (!data.api || !data.baseUrl || !id))
-    throw Error("请选择协议、填写端点及首个聊天模型 ID。");
+    throw Error("请补全聊天协议、Base URL 和首个模型 ID。");
   if (layer === "provider-override" && !data.baseUrl)
-    throw Error("请填写要覆盖的端点。");
+    throw Error("请填写 Base URL。");
   if ((layer === "new-definition" || layer === "new-override") && !id)
     throw Error("请选择或填写完整模型 ID。");
   if (

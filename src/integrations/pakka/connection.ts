@@ -26,6 +26,7 @@ export interface PakkaConnection {
   readonly services: WebUiServiceClient;
   readonly extensions: ExtensionClient;
   readonly peopleSettings: PeopleSettings;
+  readonly serviceFeatures: readonly string[];
   refreshPeopleSettings(): Promise<PeopleSettings>;
   subscribePeopleSettings(listener: () => void): () => void;
 }
@@ -141,6 +142,7 @@ export async function connectPakka(
         settingsListeners.delete(listener);
       };
     },
+    serviceFeatures: capabilities.capabilities.features,
     identity: JSON.stringify([hello.serverId, hello.person.id]),
     origin,
     person: hello.person,

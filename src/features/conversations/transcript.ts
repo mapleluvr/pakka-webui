@@ -232,20 +232,10 @@ function groupActivities(
     const same = tail?.source === leaf.source;
     const last = tail?.kind === "activity" ? tail.items.at(-1) : undefined;
     const stopped = last?.kind === "replyIssue" && last.issue.stopped;
-    // The tool execution and next inference have distinct task IDs. A repeated
-    // failed call can therefore continue a visible series across those IDs.
-    if (
-      same &&
-      tail?.kind === "activity" &&
-      !stopped &&
-      (leaf.kind === "replyIssue" ||
-        !tail.taskId ||
-        !leaf.taskId ||
-        tail.taskId === leaf.taskId ||
-        (last && similar(fingerprint(last), fingerprint(leaf))))
-    ) {
+    // Internal generation/execution task IDs do not divide a reading segment.
+    // Each item retains its task and original-content identity after grouping.
+    if (same && tail?.kind === "activity" && !stopped) {
       tail.items.push(leaf);
-      tail.taskId ??= leaf.taskId;
     } else if (leaf.kind === "replyIssue") {
       if (
         same &&

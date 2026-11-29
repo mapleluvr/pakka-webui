@@ -218,6 +218,7 @@ export function Composer({
     // same text collapse again on the next ResizeObserver callback.
     const probe = element.cloneNode() as HTMLTextAreaElement;
     probe.removeAttribute("id");
+    probe.removeAttribute("placeholder");
     probe.setAttribute("aria-hidden", "true");
     probe.tabIndex = -1;
     probe.disabled = true;
@@ -235,16 +236,18 @@ export function Composer({
       if (!width) return;
       const form = element.closest("form")!;
       const actions = form.querySelector(".composer-actions")!;
+      // The expanded grid stretches the actions container. Measure its visible
+      // controls so both layouts use the same compact-width reference.
+      const controls = Array.from(actions.children)
+        .map((child) => child.getBoundingClientRect().width)
+        .filter((width) => width > 0);
+      const actionWidth =
+        controls.reduce((sum, width) => sum + width, 0) +
+        Math.max(0, controls.length - 1) *
+          (parseFloat(getComputedStyle(actions).columnGap) || 0);
       const compactWidth = matchMedia("(max-width: 700px)").matches
         ? width
-        : Math.max(
-            80,
-            form.clientWidth -
-              24 -
-              44 -
-              8 -
-              actions.getBoundingClientRect().width,
-          );
+        : Math.max(80, form.clientWidth - 24 - 44 - 8 - actionWidth);
       probe.style.width = compactWidth + "px";
       probe.value = draft;
       const style = getComputedStyle(element);
@@ -252,7 +255,10 @@ export function Composer({
         parseFloat(style.lineHeight) +
         parseFloat(style.paddingTop) +
         parseFloat(style.paddingBottom);
-      setMultiline(probe.scrollHeight > singleLine + 1 || draft.includes("\n"));
+      setMultiline(
+        draft.length > 0 &&
+          (probe.scrollHeight > singleLine + 1 || draft.includes("\n")),
+      );
       element.style.height = "0px";
       element.style.height =
         Math.min(element.scrollHeight, Math.min(240, innerHeight * 0.28)) +

@@ -44,9 +44,7 @@ export function NotebookTool({
   ui,
   ref,
   locate,
-  title,
 }: {
-  title: string;
   ref: Ref<SourceAction>;
   ui: UiContext;
   locate: (r: EntryRef) => void;
@@ -56,6 +54,7 @@ export function NotebookTool({
   const [open, setOpen] = useState(false),
     [collection, tab] = useState<"notes" | "pins">("notes"),
     [selected, select] = useState<string | null>(null),
+    [previews, setPreviews] = useState(() => new Set<string>()),
     [drafts, setDrafts] = useState(() => new Map<string, NoteDraft>()),
     [query, setQuery] = useState(""),
     [offset, setOffset] = useState(0),
@@ -115,7 +114,9 @@ export function NotebookTool({
   }, [visible]);
   const panelContent = useNotebookScroll(
     JSON.stringify([collection, selected, query, offset]),
-    visible && !!page,
+    visible &&
+      !!page &&
+      (collection !== "notes" || !selected || drafts.has(selected)),
   );
   const [highlight, setHighlight] = useState<string | null>(null);
   const noteId = collection === "notes" ? selected : null;
@@ -302,13 +303,17 @@ export function NotebookTool({
           id={id}
           kind="notes"
           title="笔记与置顶"
-          subtitle={title}
           trigger={button}
           onClose={() => toggle(false)}
         >
           <div className="notebook" ref={panelContent}>
             <LegacyReceiptRecovery connection={connection} target={target} />
-            <div className="notebook-tabs" role="tablist">
+            <div
+              className="notebook-tabs"
+              role="tablist"
+              aria-label="笔记与置顶内容"
+              hidden={collection === "notes" && selected !== null}
+            >
               {(["notes", "pins"] as const).map((t) => (
                 <button
                   key={t}
@@ -347,100 +352,117 @@ export function NotebookTool({
               </div>
             ))}
             {!page && !error && <p role="status">正在读取…</p>}
-            {page && collection === "pins" && (
-              <PinsPanel
-                highlight={highlight}
-                pins={page.pins}
-                bindings={bindings}
-                revision={revision}
-                open={openRef}
-                canEdit={page.canEdit}
-                move={async (p) => {
-                  try {
-                    const first = await connection.services.request(
-                      {
-                        op: "notebook.list",
-                        target,
-                        collection: "pins",
-                        offset: 0,
-                        query: "",
-                      },
-                      { signal },
-                    );
-                    if (first.pins[0] && first.pins[0].id !== p.id)
-                      await ops.write({
-                        kind: "move",
-                        id: p.id,
-                        orderVersion: page.orderVersion,
-                        beforeId: first.pins[0].id,
-                        expectedVersion: p.version,
-                      });
-                    setOffset(0);
-                  } catch (e) {
-                    setError(describeFailure(e));
-                  }
-                }}
-                unpin={(p) =>
-                  void ops.write({
-                    kind: "unpin",
-                    id: p.id,
-                    expectedVersion: p.version,
-                  })
-                }
-              />
-            )}
-            {page &&
-              collection === "notes" &&
-              (selected ? (
-                draft && saveAction ? (
-                  <NoteEditor
-                    key={selected}
-                    draft={draft}
-                    server={server}
-                    bindings={bindings}
-                    revision={revision}
-                    open={openRef}
-                    locked={ops.locked(saveAction)}
-                    edit={page.canEdit}
-                    change={change}
-                    back={() => select(null)}
-                    pin={() => tryPin(noteRef(selected))}
-                    save={async () => {
-                      if (await ops.write(saveAction)) accepted(selected);
-                    }}
-                    remove={async () => {
-                      if (
-                        !draft.base ||
-                        (await ops.write({
-                          kind: "delete",
-                          id: selected,
-                          expectedVersion: draft.base.version,
-                        }))
-                      )
-                        accepted(selected);
-                    }}
-                  />
-                ) : (
-                  <p>
-                    {server === null ? "原笔记不可用" : "正在读取笔记…"}{" "}
-                    <button onClick={() => select(null)}>返回全部笔记</button>
-                  </p>
-                )
-              ) : (
-                <NotesPanel
-                  notes={page.notes}
-                  drafts={drafts}
-                  query={query}
+            <div
+              className="notebook-view"
+              key={collection + (selected ?? "")}
+              data-editing={
+                (collection === "notes" && selected !== null) || undefined
+              }
+            >
+              {page && collection === "pins" && (
+                <PinsPanel
+                  highlight={highlight}
+                  pins={page.pins}
+                  bindings={bindings}
+                  revision={revision}
+                  open={openRef}
                   canEdit={page.canEdit}
-                  setQuery={(q) => {
-                    setQuery(q);
-                    setOffset(0);
+                  move={async (p) => {
+                    try {
+                      const first = await connection.services.request(
+                        {
+                          op: "notebook.list",
+                          target,
+                          collection: "pins",
+                          offset: 0,
+                          query: "",
+                        },
+                        { signal },
+                      );
+                      if (first.pins[0] && first.pins[0].id !== p.id)
+                        await ops.write({
+                          kind: "move",
+                          id: p.id,
+                          orderVersion: page.orderVersion,
+                          beforeId: first.pins[0].id,
+                          expectedVersion: p.version,
+                        });
+                      setOffset(0);
+                    } catch (e) {
+                      setError(describeFailure(e));
+                    }
                   }}
-                  create={() => start()}
-                  select={edit}
-                  pin={(id) => tryPin(noteRef(id))}
+                  unpin={(p) =>
+                    void ops.write({
+                      kind: "unpin",
+                      id: p.id,
+                      expectedVersion: p.version,
+                    })
+                  }
                 />
-              ))}
+              )}
+              {page &&
+                collection === "notes" &&
+                (selected ? (
+                  draft && saveAction ? (
+                    <NoteEditor
+                      key={selected}
+                      draft={draft}
+                      reading={previews.has(selected)}
+                      setReading={(reading) =>
+                        setPreviews((prior) => {
+                          const next = new Set(prior);
+                          if (reading) next.add(selected);
+                          else next.delete(selected);
+                          return next;
+                        })
+                      }
+                      server={server}
+                      bindings={bindings}
+                      revision={revision}
+                      open={openRef}
+                      locked={ops.locked(saveAction)}
+                      edit={page.canEdit}
+                      change={change}
+                      back={() => select(null)}
+                      pin={() => tryPin(noteRef(selected))}
+                      save={async () => {
+                        if (await ops.write(saveAction)) accepted(selected);
+                      }}
+                      remove={async () => {
+                        if (
+                          !draft.base ||
+                          (await ops.write({
+                            kind: "delete",
+                            id: selected,
+                            expectedVersion: draft.base.version,
+                          }))
+                        )
+                          accepted(selected);
+                      }}
+                    />
+                  ) : (
+                    <p>
+                      {server === null ? "原笔记不可用" : "正在读取笔记…"}{" "}
+                      <button onClick={() => select(null)}>返回全部笔记</button>
+                    </p>
+                  )
+                ) : (
+                  <NotesPanel
+                    notes={page.notes}
+                    drafts={drafts}
+                    query={query}
+                    canEdit={page.canEdit}
+                    setQuery={(q) => {
+                      setQuery(q);
+                      setOffset(0);
+                    }}
+                    create={() => start()}
+                    select={edit}
+                    pin={(id) => tryPin(noteRef(id))}
+                  />
+                ))}
+            </div>
             {page &&
               (collection === "pins" || !selected) &&
               page.total > NOTEBOOK_PAGE_SIZE && (

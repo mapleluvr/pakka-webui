@@ -1,6 +1,15 @@
 # 固定的公开浏览器依赖
 
-当前消费 Pakka `pakka/personal-mode`，基线 `e475795f99ce43b8a59bfbd9223f79a2750e2f5b` 加 notebook 契约，标准 build + npm pack 产物。services 7 / workbench 3 / extensions 3；资产 schema 2。
+当前模型参考应用固定消费 Pakka 基线 `d1112f245d507accdb04faa60c57884a00ce5ef6` 加 `model-reference.read` 实现构建的公开 npm 包。应用通过 `@pakka/{client,protocol}/webui` 入口消费 services 7；参考目录由 `model-reference` 能力发现，不依赖 sibling 仓库或运行时配置。
+
+| 包 | SHA-256 |
+| --- | --- |
+| `pakka-protocol-5a6063c2a1b2c44b.tgz` | `5a6063c2a1b2c44b262dec2b1f72f47d6a710513693a60b9bf777ced7ce378a5` |
+| `pakka-client-b39255c7bd39cd70.tgz` | `b39255c7bd39cd705471326906b066ae020de228671b79e779e520521859370b` |
+
+## 历史：Notebook 组合
+
+此组合消费 Pakka `pakka/personal-mode`，基线 `e475795f99ce43b8a59bfbd9223f79a2750e2f5b` 加 notebook 契约，标准 build + npm pack 产物。services 7 / workbench 3 / extensions 3；资产 schema 2。
 
 | 包                                    | SHA-256                                                            |
 | ------------------------------------- | ------------------------------------------------------------------ |

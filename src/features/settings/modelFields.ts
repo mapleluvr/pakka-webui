@@ -111,6 +111,11 @@ export function publicEdit(
       throw Error("路径与现有字段类型不符。");
   }
   if (managed(view, path)) throw Error("此字段或其子项由宿主管理。");
+  publicValue(path, "value" in edit ? edit.value : undefined);
+}
+
+/** Validate an editable value before the new object has its final identity. */
+export function publicValue(path: Path, value: Json | undefined) {
   function inspect(p: Path, v: Json | undefined) {
     if (privateKey(p) || (typeof v === "string" && sensitiveUrl(v)))
       throw Error("凭据、认证 URL 和请求头由宿主管理，不能在此提交。");
@@ -130,7 +135,7 @@ export function publicEdit(
         inspect([...p, Array.isArray(v) ? Number(k) : k], c);
   }
   for (let i = 1; i < path.length; i++) inspect(path.slice(0, i), undefined);
-  inspect(path, "value" in edit ? edit.value : undefined);
+  inspect(path, value);
 }
 
 export type NativeValueType = "text" | "number" | "boolean" | "null" | "json";

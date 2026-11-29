@@ -1,7 +1,14 @@
 .model-settings {
   overflow-wrap: anywhere;
 }
-.model-settings button:not(:where([role="tree"] button)) {
+.model-settings
+  button:not(
+    :where(
+      [role="tree"] button,
+      .astryx-selector button,
+      .astryx-selector-search button
+    )
+  ) {
   padding: 8px 13px;
   background: var(--app-surface);
   color: var(--app-text);
@@ -11,7 +18,15 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-.model-settings button:hover:not(:disabled, :where([role="tree"] button)),
+.model-settings
+  button:hover:not(
+    :disabled,
+    :where(
+      [role="tree"] button,
+      .astryx-selector button,
+      .astryx-selector-search button
+    )
+  ),
 .model-settings button[aria-pressed="true"] {
   background: var(--color-background-muted);
   border-color: var(--app-accent);
@@ -63,6 +78,88 @@
 .model-settings .field,
 .connection-detail > * {
   min-width: 0;
+}
+.connection-detail :is(input, textarea, select, h2, summary) {
+  scroll-margin-block-start: 160px;
+}
+.connection-savebar {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: var(--app-surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.08);
+}
+.connection-save-status {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.connection-save-status small {
+  color: var(--app-muted);
+}
+.connection-savebar button {
+  min-height: 44px;
+}
+.connection-purpose {
+  line-height: 1.8;
+}
+.connection-first-model {
+  border-top: 1px solid var(--app-line);
+  padding-top: 20px;
+}
+.connection-changes .change-list {
+  max-height: 320px;
+  overflow: auto;
+}
+@media (max-width: 700px) {
+  .connection-detail :is(input, textarea, select, h2, summary) {
+    scroll-margin-block-start: 230px;
+  }
+  .connection-savebar {
+    top: 0;
+    padding: 12px;
+    gap: 8px;
+  }
+  .connection-savebar .actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .connection-save-status {
+    flex-basis: 100%;
+  }
+}
+.connection-editor-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.connection-editor-identity {
+  flex: 1 1 240px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.model-reference-entry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 44px;
+  white-space: nowrap;
+}
+.model-reference-entry svg {
+  flex-shrink: 0;
 }
 .connection-detail summary {
   min-height: 44px;

@@ -4,12 +4,15 @@ export function useNotebookScroll(view: string, ready: boolean) {
   const content = useRef<HTMLDivElement>(null),
     positions = useRef(new Map<string, number>());
   useLayoutEffect(() => {
-    const pane = content.current?.closest<HTMLElement>(
-      ".conversation-panel-body",
-    );
+    const pane =
+      content.current?.querySelector<HTMLElement>(".note-editor-content") ??
+      content.current?.querySelector<HTMLElement>(".notebook-view");
     if (!pane || !ready) return;
     pane.scrollTop = positions.current.get(view) ?? 0;
-    const remember = () => positions.current.set(view, pane.scrollTop);
+    const remember = () => {
+      if (pane.getClientRects().length)
+        positions.current.set(view, pane.scrollTop);
+    };
     pane.addEventListener("scroll", remember);
     return () => pane.removeEventListener("scroll", remember);
   }, [view, ready]);
