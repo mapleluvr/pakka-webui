@@ -1,3 +1,4 @@
+import { ComposerIcon } from "../ComposerIcons.js";
 import { UiIcon } from "@pakka/webui-sdk/icons";
 import type { ConversationNote } from "@pakka/protocol/webui";
 import { dirty, noteTitle, type NoteDraft } from "./ContentRefPreview.js";
@@ -37,14 +38,20 @@ export function NotesPanel({
           onChange={(e) => setQuery(e.target.value)}
         />
         {canEdit && (
-          <button className="note-primary" onClick={create}>
-            新建笔记
+          <button
+            className="note-create"
+            aria-label="新建笔记"
+            onClick={create}
+          >
+            <ComposerIcon name="plus" />
+            新建
           </button>
         )}
       </div>
       {local.map((d) => (
         <button className="note-row" key={d.id} onClick={() => select(d.id)}>
           <strong>{noteTitle(d)}</strong>
+          <p className="notebook-excerpt">{d.body}</p>
           <small>未保存</small>
         </button>
       ))}
@@ -61,7 +68,7 @@ export function NotesPanel({
           </button>
           {canEdit && (
             <button
-              className="reader-action"
+              className="reader-action note-pin"
               title="置顶笔记"
               aria-label={"置顶 " + noteTitle(n)}
               onClick={() => pin(n.id)}
@@ -71,17 +78,23 @@ export function NotesPanel({
           )}
         </article>
       ))}
-      {notes.length > 0 && (
-        <p className="notebook-tip">
-          笔记随这段对话保存。置顶常用的笔记，随时回来接着读。
-        </p>
-      )}
       {!notes.length && !local.length && (
-        <p className="notebook-empty">
-          {query
-            ? "没有匹配的笔记"
-            : "还没有笔记。记录一个想法，或从消息菜单摘录内容。"}
-        </p>
+        <div className="notebook-empty">
+          <strong>
+            {query ? "没有匹配的笔记" : "把值得留下的内容，记在这里"}
+          </strong>
+          <p>
+            {query
+              ? "试试其他关键词。"
+              : "记录一个想法，或从消息菜单摘录内容。"}
+          </p>
+          {!query && canEdit && (
+            <button className="note-create" onClick={create}>
+              <ComposerIcon name="plus" />
+              写第一条笔记
+            </button>
+          )}
+        </div>
       )}
     </>
   );

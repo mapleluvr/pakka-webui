@@ -41,8 +41,8 @@
   "devDependencies": {
     "@astryxdesign/core": "0.7.15",
     "@astryxdesign/theme-neutral": "0.7.15",
-    "@pakka/client": "file:vendor/pakka-client-d32c00ee20abf819.tgz",
-    "@pakka/protocol": "file:vendor/pakka-protocol-6c8039ae49cffbfb.tgz",
+    "@pakka/client": "file:vendor/pakka-client-b39255c7bd39cd70.tgz",
+    "@pakka/protocol": "file:vendor/pakka-protocol-5a6063c2a1b2c44b.tgz",
     "@stylexjs/stylex": "0.19.2",
     "@tanstack/react-virtual": "3.13.12",
     "@types/react": "19.3.0",

@@ -7,7 +7,7 @@ import {
   record,
   starts,
   valueAt,
-  type FieldChange,
+  type FieldControl,
   type Json,
   type Path,
 } from "./modelFields.js";
@@ -24,7 +24,7 @@ export function regularLeaf(
   { provider, nonChat, compatApi }: RegularFields,
   p: Path,
   v: Json | undefined,
-  change?: FieldChange,
+  change?: FieldControl,
 ) {
   if (nonChat || change?.nativeType) return false;
   const [root, key] = p;
@@ -77,8 +77,14 @@ export interface NativeRow {
   kind: "group" | "locked" | "value";
   value?: Json;
   original?: Json;
-  change?: FieldChange;
+  change?: FieldControl;
   children?: NativeRow[];
+}
+export function nativeRemoved({ change, value }: NativeRow) {
+  return (
+    change?.removal === "local" ||
+    (!!change?.changed && value === undefined && !change.error)
+  );
 }
 export function nativeRows({
   view,
@@ -95,7 +101,7 @@ export function nativeRows({
   prefix: Path;
   original: Json | undefined;
   data: Record<string, Json>;
-  changes: FieldChange[];
+  changes: FieldControl[];
   groups: string[][];
   own: Path[];
   override: boolean;

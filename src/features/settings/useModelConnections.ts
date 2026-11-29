@@ -36,6 +36,7 @@ export function useModelConnections(
   );
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [pageFeedback, setPageFeedback] = useState(true);
   const [busy, setBusy] = useState(false);
   const [epoch, setEpoch] = useState(0);
   const admission = useRef(false);
@@ -107,6 +108,7 @@ export function useModelConnections(
     onReserved?: (id: string) => void,
   ) {
     if (admission.current || !view || !alive()) return;
+    setPageFeedback(false);
     const existing = restore();
     if (existing) {
       setPending(existing);
@@ -176,6 +178,7 @@ export function useModelConnections(
   }
   async function lookup() {
     if (admission.current || !alive()) return;
+    setPageFeedback(true);
     const original = restore();
     setPending(original);
     if (!original || original === "unreadable") return;
@@ -199,9 +202,12 @@ export function useModelConnections(
   }
   async function refresh(reload: boolean) {
     if (admission.current || !alive()) return;
+    setPageFeedback(true);
+    setMessage(null);
     admission.current = true;
     setBusy(true);
     setError(null);
+    let loading = reload;
     try {
       if (reload) {
         const result = await connection.services.request(
@@ -215,15 +221,21 @@ export function useModelConnections(
               : "重载尚未成功，已保存的配置仍保留。",
           );
       }
+      loading = false;
       await read();
     } catch (reason) {
-      if (alive()) setError(describeFailure(reason));
+      if (alive())
+        setError(
+          (loading ? "重载失败，已保存的配置仍保留。" : "读取当前配置失败。") +
+            describeFailure(reason),
+        );
     } finally {
       admission.current = false;
       if (alive()) setBusy(false);
     }
   }
   return {
+    pageFeedback,
     clearFeedback,
     epoch,
     view,

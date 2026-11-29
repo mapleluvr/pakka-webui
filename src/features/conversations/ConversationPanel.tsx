@@ -154,8 +154,13 @@ export function ConversationPanel({
         (viewport?.width ?? document.documentElement.clientWidth) - 2 * inset;
       const height = (viewport?.height ?? window.innerHeight) - 2 * inset;
       const anchor = heading.getBoundingClientRect();
-      if (kind === "notes")
+      if (kind === "notes") {
         node.style.setProperty("--notebook-top", `${anchor.bottom + 4}px`);
+        node.style.setProperty(
+          "--notebook-height",
+          `${Math.max(96, top + height + inset - anchor.bottom - 4)}px`,
+        );
+      }
       node.style.width = `${compact ? width : Math.min(width, kind === "search" ? 380 : 480)}px`;
       // On small screens reserve reading space; keep the header above the scrolling contents.
       node.style.maxHeight = `${Math.min(height, Math.max(96, height * (compact ? 0.66 : 0.76)))}px`;

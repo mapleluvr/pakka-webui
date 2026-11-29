@@ -182,7 +182,6 @@ export function ConversationView({
           {resolution?.status === "loaded" && (
             <NotebookTool
               key={JSON.stringify(reference)}
-              title={title}
               ref={sourceAction}
               ui={ui}
               connection={bindings}
