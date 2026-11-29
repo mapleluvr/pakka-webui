@@ -8,7 +8,7 @@ import {
 import {
   jsonValue,
   record,
-  type FieldChange,
+  type FieldControl,
   type Json,
   type Path,
 } from "./modelFields.js";
@@ -16,7 +16,7 @@ import {
 export interface ModelForm {
   regular(path: Path): boolean;
   value(path: Path): Json | undefined;
-  change(path: Path): FieldChange | undefined;
+  change(path: Path): FieldControl | undefined;
   set(path: Path, value: Json | undefined, text?: string, error?: string): void;
   protected(path: Path): boolean;
 }

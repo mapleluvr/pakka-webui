@@ -10,7 +10,7 @@ import {
   publicEdit,
   record,
   valueAt,
-  type FieldChange,
+  type FieldDraft,
   type Path,
 } from "./modelFields.js";
 
@@ -27,10 +27,9 @@ export interface Target {
   provider: string;
   model: string;
 }
-export interface Draft {
+export interface Draft extends FieldDraft {
   target: Target;
   base: ModelConfigurationView;
-  changes: FieldChange[];
   requestId?: string;
 }
 export const labels: Record<Layer, string> = {
@@ -87,7 +86,7 @@ export function prepareDraft(
     ),
     key = provider.trim(),
     id = model.trim();
-  if (fieldControls(d.changes).some((c) => c.error))
+  if (fieldControls(d).some((c) => c.error))
     throw Error("请修正下方标出的字段。");
   if (!key) throw Error("请填写提供商 ID。");
   if (!newProvider(layer) && !Object.hasOwn(ctx.providers, key))

@@ -4,12 +4,12 @@ import { modelLayer, type Draft } from "./connectionDraft.js";
 import {
   publicEdit,
   record,
-  replaceField,
+  editField,
   discardField,
   fieldControls,
   starts,
   valueAt,
-  type FieldChange,
+  type FieldDraft,
   type Json,
   type NativeValueType,
   type Path,
@@ -17,12 +17,12 @@ import {
 import {
   checkNativeKey,
   checkNativeText,
-  nativeText,
   nativeValue,
 } from "./nativeFieldValues.js";
 import { managedFields, ModelOwnersGroup } from "./ManagedModelFields.js";
 import {
   nativeRows,
+  nativeRemoved,
   nativeSummary,
   regularLeaf,
   type NativeRow,
@@ -79,12 +79,11 @@ export function AdvancedModelFields({
   onChange(): void;
 }) {
   const { base, target } = draft,
-    changes = fieldControls(draft.changes),
+    changes = fieldControls(draft),
     provider = !modelLayer(target.layer),
     override = target.layer === "override" || target.layer === "new-override",
     regular = { provider, nonChat, compatApi: api };
   const [groups, setGroups] = useState<string[][]>([]),
-    [unchangedText, setUnchangedText] = useState(new Map<string, string>()),
     [creationInputs, setCreationInputs] = useState(
       new Map<string, CreationInput>(),
     ),
@@ -121,12 +120,12 @@ export function AdvancedModelFields({
         id = identity(path),
         key = path.at(-1)!;
       byId.set(id, row);
-      const removed = !!change && change.value === undefined && !change.error;
+      const removed = nativeRemoved(row);
       const state = change?.error
         ? "待修正"
         : removed
           ? "待移除"
-          : change
+          : change?.changed
             ? row.original === undefined
               ? "新增"
               : "已改"
@@ -267,11 +266,13 @@ export function AdvancedModelFields({
     setError("");
     setPanel({ kind: "create", path });
   }
-  function commit(entries: FieldChange[]) {
+  function commit(fields: FieldDraft) {
     onChange();
     update(
-      entries.length || target.layer.startsWith("new-")
-        ? { ...draft, changes: entries }
+      fields.changes.length ||
+        fields.inputs?.length ||
+        target.layer.startsWith("new-")
+        ? { ...draft, ...fields }
         : null,
     );
     setError("");
@@ -303,23 +304,9 @@ export function AdvancedModelFields({
         ? { path: absolute, remove: true }
         : { path: absolute, value },
     );
-    // An equivalent spelling (4.0 at a baseline of 4) is not a change, but
-    // normalizing it mid-keystroke would turn the next digit into another value.
-    const spellingKey = JSON.stringify([base.version, identity(path)]);
-    setUnchangedText((previous) => {
-      const next = new Map(previous);
-      if (
-        !problem &&
-        JSON.stringify(value) === JSON.stringify(original) &&
-        text !== nativeText(original)
-      )
-        next.set(spellingKey, text);
-      else next.delete(spellingKey);
-      return next;
-    });
     commit(
-      replaceField(
-        draft.changes,
+      editField(
+        draft,
         { path, nativeType: type, value, text, error: problem },
         original,
       ),
@@ -361,8 +348,8 @@ export function AdvancedModelFields({
     });
   }
   function undo(row: NativeRow) {
-    commit(discardField(draft.changes, row.path));
-    if (row.original === undefined) {
+    commit(discardField(draft, row.path, row.original));
+    if (row.original === undefined && !row.change?.removal) {
       returnTo.current = row.path.slice(0, -1);
       close();
     }
@@ -412,9 +399,6 @@ export function AdvancedModelFields({
           <NativeValueEditor
             key={identity(active.path)}
             row={active}
-            unchangedText={unchangedText.get(
-              JSON.stringify([base.version, identity(active.path)]),
-            )}
             input={(type, text) =>
               attempt(() => setValue(active.path, type, text))
             }
@@ -426,8 +410,8 @@ export function AdvancedModelFields({
                   remove: true,
                 });
                 commit(
-                  replaceField(
-                    draft.changes,
+                  editField(
+                    draft,
                     {
                       path: active.path,
                       removal: "local",

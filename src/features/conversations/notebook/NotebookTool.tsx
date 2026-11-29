@@ -113,10 +113,20 @@ export function NotebookTool({
     };
   }, [visible]);
   const panelContent = useNotebookScroll(
-    JSON.stringify([collection, selected, query, offset]),
+    JSON.stringify([
+      target.sessionId,
+      target.conversationId,
+      collection,
+      selected,
+      query,
+      offset,
+      selected && previews.has(selected),
+    ]),
     visible &&
       !!page &&
-      (collection !== "notes" || !selected || drafts.has(selected)),
+      (collection !== "notes" ||
+        !selected ||
+        (server !== undefined && drafts.has(selected))),
   );
   const [highlight, setHighlight] = useState<string | null>(null);
   const noteId = collection === "notes" ? selected : null;
@@ -404,7 +414,7 @@ export function NotebookTool({
               {page &&
                 collection === "notes" &&
                 (selected ? (
-                  draft && saveAction ? (
+                  draft && saveAction && server !== undefined ? (
                     <NoteEditor
                       key={selected}
                       draft={draft}

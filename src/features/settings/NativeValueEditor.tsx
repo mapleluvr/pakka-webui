@@ -1,5 +1,5 @@
 import { nativeText, nativeValueType } from "./nativeFieldValues.js";
-import { nativeSummary, type NativeRow } from "./nativeRows.js";
+import { nativeRemoved, nativeSummary, type NativeRow } from "./nativeRows.js";
 import type { NativeValueType } from "./modelFields.js";
 
 export const initialText: Record<NativeValueType, string> = {
@@ -73,21 +73,19 @@ export function NativeCreate({
 }
 export function NativeValueEditor({
   row,
-  unchangedText,
   input,
   undo,
   remove,
 }: {
   row: NativeRow;
-  unchangedText?: string;
   input(t: NativeValueType, text: string): void;
   undo(): void;
   remove(): void;
 }) {
   const { path, value, original, change } = row,
     type = change?.nativeType ?? nativeValueType(value),
-    text = change?.text ?? unchangedText ?? nativeText(value),
-    removed = !!change && change.value === undefined && !change.error;
+    text = change?.text ?? nativeText(value),
+    removed = nativeRemoved(row);
   const imageLimit =
     path.length === 3 && path[0] === "inputLimits" && path[1] === "images";
   const description = !imageLimit
@@ -189,7 +187,7 @@ export function NativeValueEditor({
           </button>
         </div>
       )}
-      {original !== undefined && !removed && (
+      {value !== undefined && !removed && (
         <button type="button" onClick={remove}>
           移除参数
         </button>

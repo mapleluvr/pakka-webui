@@ -17,7 +17,7 @@ import {
   publicEdit,
   publicValue,
   record,
-  replaceField,
+  editField,
   fieldControls,
   discardField,
   valueAt,
@@ -144,7 +144,7 @@ function ConnectionEditor({
   // Keep path resolution on the original document until the draft is explicitly discarded.
   const base = draft?.base ?? view,
     changes = draft?.changes ?? [],
-    controls = fieldControls(changes),
+    controls = fieldControls(draft ?? { changes }),
     ctx = locate(base, target),
     { layer, provider, model } = target;
   const create = newProvider(layer),
@@ -291,14 +291,17 @@ function ConnectionEditor({
             problem = describe(e);
           else throw e;
         }
-        const entries = replaceField(
-          changes,
+        const fields = editField(
+          currentDraft,
           { path: p, value: v, text, error: problem },
           valueAt(readBase, p),
         );
         retain(
-          entries.length || create || layer.startsWith("new-")
-            ? { ...currentDraft, changes: entries }
+          fields.changes.length ||
+            fields.inputs?.length ||
+            create ||
+            layer.startsWith("new-")
+            ? { ...currentDraft, ...fields }
             : null,
         );
         setError("");
@@ -453,7 +456,11 @@ function ConnectionEditor({
                   ? "保存结果待确认，请查看这次保存结果。"
                   : (!state.pageFeedback && state.message) ||
                     (draft
-                      ? "有未保存的修改"
+                      ? changes.length ||
+                        currentDraft.inputs?.some((i) => i.error) ||
+                        layer.startsWith("new-")
+                        ? "有未保存的修改"
+                        : "没有待保存的配置变化"
                       : create || layer.startsWith("new-")
                         ? "填写后保存"
                         : "没有未保存的修改")}
@@ -879,19 +886,28 @@ function ConnectionEditor({
                     ·{" "}
                     {c.error
                       ? "待修正"
-                      : c.value === undefined
-                        ? c.removal === "local"
-                          ? "移除本层配置"
-                          : "恢复继承"
-                        : `设置为 ${JSON.stringify(c.value)}`}
+                      : !c.changed && !c.removal
+                        ? "编辑输入（配置值未变）"
+                        : valueAt(data, c.path) === undefined
+                          ? c.removal === "local"
+                            ? "移除本层配置"
+                            : "恢复继承"
+                          : `设置为 ${JSON.stringify(valueAt(data, c.path))}`}
                   </code>
                   <button
                     disabled={locked}
                     onClick={() => {
-                      const left = discardField(changes, c.path);
+                      const left = discardField(
+                        draft,
+                        c.path,
+                        valueAt(readBase, c.path),
+                      );
                       retain(
-                        left.length || create || layer.startsWith("new-")
-                          ? { ...draft, changes: left }
+                        left.changes.length ||
+                          left.inputs?.length ||
+                          create ||
+                          layer.startsWith("new-")
+                          ? { ...draft, ...left }
                           : null,
                       );
                       setError("");

@@ -13,7 +13,8 @@ const { outputFiles } = await build({
 const {
   applyReference,
   undoReference,
-  replaceField,
+  editField,
+  discardField,
   fieldControls,
   prepareDraft,
 } = await import(
@@ -51,18 +52,13 @@ test("model reference draft: leaf buffers compose with object replacements until
   const set = (p, v, text, error) => {
     draft = {
       ...draft,
-      changes: replaceField(
-        draft.changes,
-        { path: p, value: v, text, error },
-        undefined,
-      ),
+      ...editField(draft, { path: p, value: v, text, error }, undefined),
     };
   };
   set(["thinkingLevelMap", "high"], "manual", "manual");
   set(["cost", "input"], undefined, "-", "invalid");
   assert.equal(
-    fieldControls(draft.changes).find((c) => c.path.join(".") === "cost.input")
-      .text,
+    fieldControls(draft).find((c) => c.path.join(".") === "cost.input").text,
     "-",
   );
   assert.throws(() => prepareDraft(draft, null), /修正/);
@@ -77,5 +73,102 @@ test("model reference draft: leaf buffers compose with object replacements until
   assert.deepEqual(
     prepareDraft(applyReference(start, source, ["name"]).draft, null),
     [{ path: [...path, "name"], remove: true }],
+  );
+});
+
+test("editing a reference and a saved value retains spelling without introducing wire edits", () => {
+  const model = { id: "m", cost: { input: 1 } },
+    path = ["providers", "p", "models", 0],
+    cost = ["cost", "input"],
+    first = ["inputLimits", "images", "maxPerMessage"],
+    second = ["inputLimits", "images", "maxPerRequest"];
+  const start = {
+    base: {
+      version: "fixed",
+      protectedPaths: [[...path, "compat", "auth"]],
+      document: { providers: { p: { models: [model] } } },
+    },
+    target: { provider: "p", model: "m", layer: "definition" },
+    changes: [],
+  };
+  let draft = start;
+  const set = (path, value, text, error, nativeType) =>
+    (draft = {
+      ...draft,
+      ...editField(
+        draft,
+        { path, value, text, error, nativeType },
+        path === cost ? 1 : undefined,
+      ),
+    });
+  const get = (p) =>
+    fieldControls(draft).find((c) => c.path.join(".") === p.join("."));
+  set(cost, 1, "1.");
+  assert.equal(get(cost).text, "1.");
+  assert.throws(() => prepareDraft(draft, null), /没有待保存/);
+  set(cost, undefined, "-", "invalid");
+  const source = {
+    fields: {
+      cost: { input: 1, output: 3 },
+      inputLimits: { images: { maxPerMessage: 2, maxPerRequest: 4 } },
+    },
+  };
+  const app = applyReference(draft, source, ["cost", "inputLimits"]);
+  draft = undoReference(app.draft, app.undo).draft;
+  assert.equal(get(cost).text, "-");
+  assert.throws(() => prepareDraft(draft, null), /修正/);
+  draft = app.draft;
+  set(cost, undefined, "-", "invalid");
+  const undone = undoReference(draft, app.undo);
+  assert.equal(undone.kept, 1);
+  draft = undone.draft;
+  assert.equal(get(cost).error, "invalid");
+  assert.equal(get(["inputLimits"]), undefined);
+  assert.throws(() => prepareDraft(draft, null), /修正/);
+  draft = app.draft;
+  set(cost, 1, "1.");
+  assert.equal(get(cost).text, "1.");
+  assert.equal(prepareDraft(draft, null).length, 2);
+  set(cost, 1.5, "1.5");
+  set(first, undefined, "2.", "incomplete", "number");
+  assert.throws(() => prepareDraft(draft, null), /修正/);
+  set(first, 2, "2.0", undefined, "number");
+  const remove = (p) =>
+    (draft = {
+      ...draft,
+      ...editField(draft, { path: p, removal: "local" }, undefined),
+    });
+  const restore = (p) =>
+    (draft = { ...draft, ...discardField(draft, p, undefined) });
+  remove(first);
+  assert.deepEqual(prepareDraft(draft, null)[1].value, {
+    images: { maxPerRequest: 4 },
+  });
+  restore(first);
+  assert.equal(get(first).text, "2.0");
+  assert.deepEqual(
+    prepareDraft(draft, null)[1].value,
+    source.fields.inputLimits,
+  );
+  assert.equal(undoReference(draft, app.undo).kept, 1);
+  set(second, 6, "6");
+  remove(second);
+  restore(second);
+  assert.equal(prepareDraft(draft, null)[1].value.images.maxPerRequest, 6);
+  remove(first);
+  draft = undoReference(draft, app.undo).draft;
+  assert.deepEqual(prepareDraft(draft, null), [
+    { path: [...path, "cost"], value: { input: 1.5, output: 3 } },
+    { path: [...path, "inputLimits"], value: { images: { maxPerRequest: 6 } } },
+  ]);
+  draft = start;
+  set(first, 3, "3");
+  remove(first);
+  assert.throws(() => prepareDraft(draft, null), /没有待保存/);
+  restore(first);
+  assert.equal(prepareDraft(draft, null)[0].value, 3);
+  assert.throws(
+    () => applyReference(start, { fields: { compat: {} } }, ["compat"]),
+    /宿主/,
   );
 });

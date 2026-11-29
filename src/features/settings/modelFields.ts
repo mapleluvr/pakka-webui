@@ -140,26 +140,41 @@ export function publicValue(path: Path, value: Json | undefined) {
 
 export type NativeValueType = "text" | "number" | "boolean" | "null" | "json";
 export interface FieldChange {
-  nativeType?: NativeValueType;
   path: Path;
-  /** Leaf input buffers relative to the editor root, not additional wire edits. */
-  inputs?: FieldChange[];
-  removal?: "local";
   value?: Json;
-  text?: string;
-  error?: string;
+  children?: FieldChange[];
 }
-export function replaceField(
+export interface FieldInput {
+  path: Path;
+  text?: string;
+  nativeType?: NativeValueType;
+  error?: string;
+  removal?: "local";
+  // Local removal can be undone back to an already edited (or newly added) value.
+  beforeRemoval?: { change?: FieldChange; input?: FieldInput };
+}
+export type FieldControl = FieldInput & { value?: Json; changed?: boolean };
+export interface FieldDraft {
+  changes: FieldChange[];
+  inputs?: FieldInput[];
+}
+const samePath = (a: Path, b: Path) => a.length === b.length && starts(a, b);
+function changeAt(changes: FieldChange[], path: Path): FieldChange | undefined {
+  const entry = changes.find((c) => starts(path, c.path));
+  return (
+    entry &&
+    (samePath(entry.path, path) ? entry : changeAt(entry.children ?? [], path))
+  );
+}
+function replaceField(
   changes: FieldChange[],
   change: FieldChange,
   original: Json | undefined,
 ): FieldChange[] {
-  const same = (p: Path) => JSON.stringify(p) === JSON.stringify(change.path);
   const parent = changes.find(
-    (c) => !same(c.path) && starts(change.path, c.path),
+    (c) => c.path.length < change.path.length && starts(change.path, c.path),
   );
   if (parent) {
-    const relative = change.path.slice(parent.path.length);
     if (
       parent.value !== undefined &&
       (parent.value === null ||
@@ -167,53 +182,94 @@ export function replaceField(
         Array.isArray(parent.value))
     )
       throw Error("请先撤下父项修改。");
-    const inputs = replaceField(
-      parent.inputs ?? [],
+    const children = replaceField(
+      parent.children ?? [],
       change,
-      valueAt(parent.value, relative),
+      valueAt(parent.value, change.path.slice(parent.path.length)),
     );
-    return changes.map((c) => (c === parent ? { ...parent, inputs } : c));
+    return changes.map((c) => (c === parent ? { ...parent, children } : c));
   }
-  if (changes.some((c) => !same(c.path) && overlaps(c.path, change.path)))
+  if (
+    changes.some(
+      (c) => !samePath(c.path, change.path) && overlaps(c.path, change.path),
+    )
+  )
     throw Error("此路径与待保存修改的父项或子项冲突，请先撤下原修改。");
-  const next = changes.filter((c) => !same(c.path));
-  const prior = changes.find((c) => same(c.path));
-  if (change.error)
-    next.push({ ...change, value: prior ? fieldValue(prior) : original });
-  else if (JSON.stringify(original) !== JSON.stringify(change.value))
+  const next = changes.filter((c) => !samePath(c.path, change.path));
+  if (JSON.stringify(original) !== JSON.stringify(change.value))
     next.push(change);
   return next;
 }
-/** A parent replacement owns its child edits. Only the composed parent is submitted. */
 export function fieldValue(change: FieldChange): Json | undefined {
-  if (!change.inputs?.length) return change.value;
+  if (!change.children?.length) return change.value;
   return applyFields(
     change.value,
-    change.inputs.map((c) => ({
+    change.children.map((c) => ({
       path: c.path.slice(change.path.length),
       value: fieldValue(c),
     })),
   );
 }
-export function fieldControls(changes: FieldChange[]): FieldChange[] {
-  return changes.flatMap((c) =>
-    c.inputs?.length
-      ? [
-          { ...c, value: fieldValue(c), text: undefined },
-          ...fieldControls(c.inputs),
-        ]
-      : [c],
+export function fieldControls(draft: FieldDraft): FieldControl[] {
+  const controls = new Map<string, FieldControl>();
+  const add = (c: FieldChange) => {
+    controls.set(JSON.stringify(c.path), {
+      path: c.path,
+      value: fieldValue(c),
+      changed: true,
+    });
+    c.children?.forEach(add);
+  };
+  draft.changes.forEach(add);
+  for (const input of draft.inputs ?? []) {
+    const key = JSON.stringify(input.path);
+    controls.set(key, { ...controls.get(key), ...input });
+  }
+  return [...controls.values()];
+}
+export function editField(
+  draft: FieldDraft,
+  control: FieldControl,
+  original: Json | undefined,
+): FieldDraft {
+  const { value, ...input } = control;
+  const changes = input.error
+    ? draft.changes
+    : replaceField(draft.changes, { path: input.path, value }, original);
+  const inputs = (draft.inputs ?? []).filter(
+    (i) => !overlaps(i.path, input.path),
   );
+  if (input.removal)
+    input.beforeRemoval = {
+      change: changeAt(draft.changes, input.path),
+      input: draft.inputs?.find((i) => samePath(i.path, input.path)),
+    };
+  if (
+    input.text !== undefined ||
+    input.error ||
+    input.nativeType ||
+    input.removal
+  )
+    inputs.push(input);
+  return { changes, inputs };
 }
 export function discardField(
-  changes: FieldChange[],
+  draft: FieldDraft,
   path: Path,
-): FieldChange[] {
-  return changes
-    .filter((c) => JSON.stringify(c.path) !== JSON.stringify(path))
-    .map((c) =>
-      c.inputs ? { ...c, inputs: discardField(c.inputs, path) } : c,
-    );
+  original: Json | undefined,
+): FieldDraft {
+  const before = draft.inputs?.find((i) =>
+    samePath(i.path, path),
+  )?.beforeRemoval;
+  const discard = (cs: FieldChange[]): FieldChange[] =>
+    cs
+      .filter((c) => !samePath(c.path, path))
+      .map((c) => (c.children ? { ...c, children: discard(c.children) } : c));
+  let changes = discard(draft.changes);
+  if (before?.change) changes = replaceField(changes, before.change, original);
+  const inputs = (draft.inputs ?? []).filter((i) => !starts(i.path, path));
+  if (before?.input) inputs.push(before.input);
+  return { changes, inputs };
 }
 export function applyFields(
   base: Json | undefined,

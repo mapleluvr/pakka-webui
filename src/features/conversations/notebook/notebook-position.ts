@@ -4,17 +4,28 @@ export function useNotebookScroll(view: string, ready: boolean) {
   const content = useRef<HTMLDivElement>(null),
     positions = useRef(new Map<string, number>());
   useLayoutEffect(() => {
-    const pane =
-      content.current?.querySelector<HTMLElement>(".note-editor-content") ??
-      content.current?.querySelector<HTMLElement>(".notebook-view");
-    if (!pane || !ready) return;
-    pane.scrollTop = positions.current.get(view) ?? 0;
-    const remember = () => {
-      if (pane.getClientRects().length)
-        positions.current.set(view, pane.scrollTop);
-    };
-    pane.addEventListener("scroll", remember);
-    return () => pane.removeEventListener("scroll", remember);
+    const root = content.current;
+    if (!root || !ready) return;
+    const editor = root.querySelector<HTMLElement>(".note-editor-content");
+    const surfaces = editor
+      ? [
+          editor,
+          editor.querySelector<HTMLTextAreaElement>("textarea.note-body"),
+        ]
+      : [root.querySelector<HTMLElement>(".notebook-view")];
+    const detach = surfaces.map((pane, index) => {
+      if (!pane) return;
+      const key = JSON.stringify([view, index]);
+      // Native scrolling clamps the old pixel offset to the newly admitted body.
+      pane.scrollTop = positions.current.get(key) ?? 0;
+      const remember = () => {
+        if (pane.getClientRects().length)
+          positions.current.set(key, pane.scrollTop);
+      };
+      pane.addEventListener("scroll", remember);
+      return () => pane.removeEventListener("scroll", remember);
+    });
+    return () => detach.forEach((remove) => remove?.());
   }, [view, ready]);
   return content;
 }

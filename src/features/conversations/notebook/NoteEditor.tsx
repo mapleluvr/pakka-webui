@@ -76,6 +76,7 @@ export function NoteEditor({
           <ContentPreview text={draft.body} format="markdown" />
         ) : (
           <textarea
+            className="note-body"
             aria-label="笔记正文"
             placeholder="写下值得留下的想法…"
             maxLength={32768}

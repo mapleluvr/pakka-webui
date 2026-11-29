@@ -12,6 +12,7 @@ import {
   record,
   valueAt,
   type FieldChange,
+  type FieldInput,
   type Json,
 } from "./modelFields.js";
 import { locate, type Draft } from "./connectionDraft.js";
@@ -83,9 +84,10 @@ export function referenceRows(
   return MODEL_REFERENCE_FIELDS.map((key) => {
     const before = current[key],
       after = source.fields[key],
-      dirty = draft.changes.some((c) => overlaps(c.path, [key]));
+      invalid = draft.inputs?.some((i) => i.error && overlaps(i.path, [key])),
+      dirty = !!invalid || draft.changes.some((c) => overlaps(c.path, [key]));
     const blocked = managed(draft.base, [...ctx.path, key]);
-    const changed = !sameJson(before, after);
+    const changed = !!invalid || !sameJson(before, after);
     const capability = [
       "reasoning",
       "input",
@@ -110,6 +112,7 @@ export interface ReferenceUndo {
   fields: {
     key: ModelReferenceField;
     before: FieldChange[];
+    inputs: FieldInput[];
     after: Json | undefined;
   }[];
 }
@@ -120,7 +123,8 @@ export function applyReference(
 ) {
   const ctx = locate(draft.base, draft.target),
     original = draft.target.layer.startsWith("new-") ? undefined : ctx.base;
-  let changes = [...draft.changes];
+  let changes = [...draft.changes],
+    inputs = [...(draft.inputs ?? [])];
   const undo: ReferenceUndo = {
     target: { ...draft.target },
     version: draft.base.version,
@@ -137,17 +141,18 @@ export function applyReference(
     undo.fields.push({
       key,
       before: structuredClone(changes.filter((c) => overlaps(c.path, [key]))),
+      inputs: inputs.filter((i) => overlaps(i.path, [key])),
       after: structuredClone(after),
     });
+    inputs = inputs.filter((i) => !overlaps(i.path, [key]));
     changes = changes.filter((c) => !overlaps(c.path, [key]));
     if (!sameJson(valueAt(original, [key]), after))
       changes.push({
         path: [key],
         value: structuredClone(after),
-        ...(after === undefined ? { removal: "local" as const } : {}),
       });
   }
-  return { draft: { ...draft, changes, requestId: undefined }, undo };
+  return { draft: { ...draft, changes, inputs, requestId: undefined }, undo };
 }
 export function undoReference(draft: Draft, undo: ReferenceUndo) {
   if (
@@ -159,22 +164,26 @@ export function undoReference(draft: Draft, undo: ReferenceUndo) {
     original = draft.target.layer.startsWith("new-") ? undefined : ctx.base;
   const current = applyFields(original, draft.changes);
   let changes = [...draft.changes],
+    inputs = [...(draft.inputs ?? [])],
     kept = 0;
   for (const field of undo.fields) {
     if (
       !sameJson(current[field.key], field.after) ||
-      fieldControls(changes).some(
+      fieldControls({ changes, inputs }).some(
         (c) => overlaps(c.path, [field.key]) && c.error,
       )
     ) {
       kept++;
       continue;
     }
+    inputs = inputs
+      .filter((i) => !overlaps(i.path, [field.key]))
+      .concat(field.inputs);
     changes = changes
       .filter((c) => !overlaps(c.path, [field.key]))
       .concat(structuredClone(field.before));
   }
-  return { draft: { ...draft, changes, requestId: undefined }, kept };
+  return { draft: { ...draft, changes, inputs, requestId: undefined }, kept };
 }
 export function removedKeys(
   before: Json | undefined,
