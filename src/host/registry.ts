@@ -4,6 +4,8 @@ import {
   type ResourceReference,
   type ResourceResolution,
   type SurfacePlacement,
+  type UiLocation,
+  type UiEntry,
   type UiContext,
   type UiNotice,
   type UiPlugin,
@@ -18,15 +20,30 @@ export interface NavigationItem {
   readonly view: string;
   readonly title: string;
   readonly placement: SurfacePlacement;
+  readonly sourceTitle: string;
+}
+export interface EntryItem {
+  readonly plugin: string;
+  readonly id: string;
+  readonly title: string;
+  readonly sourceTitle: string;
+  readonly location: UiEntry["location"];
+  run(): Promise<void>;
 }
 export interface OpenView extends NavigationItem {
+  readonly publishedTitle: string;
+  readonly organizationId: string;
   readonly id: string;
   readonly ui: UiContext;
   readonly render: () => ReactNode;
 }
 interface Publication {
+  readonly rediscoverable: boolean;
+  readonly organizationId: string;
+  readonly title: string;
   readonly generation: string;
   readonly facet: ReturnType<typeof createUiFacet>;
+  readonly entries: readonly EntryItem[];
   readonly navigation: readonly NavigationItem[];
   readonly views: ReadonlyMap<
     string,
@@ -49,6 +66,7 @@ export interface VisibleNotice extends UiNotice {
   readonly owners: readonly string[];
 }
 export interface RegistrySnapshot {
+  readonly entries: readonly EntryItem[];
   readonly navigation: readonly NavigationItem[];
   readonly instances: readonly OpenView[];
   readonly notices: readonly VisibleNotice[];
@@ -64,7 +82,10 @@ export function createUiRegistry(options: {
   title?(target: ViewTarget, fallback: string): string;
 }) {
   const publications = new Map<string, Publication>();
-  const instances = new Map<string, { view: OpenView; dispose(): void }>();
+  const instances = new Map<
+    string,
+    { view: OpenView; target: ViewTarget; dispose(): void }
+  >();
   const invocations = new Map<
     string,
     ReturnType<ReturnType<typeof createUiFacet>["create"]> & {
@@ -77,9 +98,21 @@ export function createUiRegistry(options: {
   let latestNoticeEvent: string | undefined;
   let capacity = 3;
   let notices: RegistrySnapshot["notices"] = [];
-  let snapshot: RegistrySnapshot = { navigation: [], instances: [], notices };
+  let location: UiLocation | null = null;
+  const locationListeners = new Set<() => void>();
+  let snapshot: RegistrySnapshot = {
+    entries: [],
+    navigation: [],
+    instances: [],
+    notices,
+  };
   function changed(publicationChanged = false) {
     snapshot = Object.freeze({
+      entries: publicationChanged
+        ? Object.freeze(
+            [...publications.values()].flatMap((value) => value.entries),
+          )
+        : snapshot.entries,
       navigation: publicationChanged
         ? Object.freeze(
             [...publications.values()].flatMap((value) => value.navigation),
@@ -165,7 +198,11 @@ export function createUiRegistry(options: {
         }
     }
   }
-  function open(target: ViewTarget, placement?: SurfacePlacement): string {
+  function open(
+    target: ViewTarget,
+    placement?: SurfacePlacement,
+    before?: string,
+  ): string {
     const publication = publications.get(target.plugin);
     const view = publication?.views.get(target.view);
     if (!publication || !view)
@@ -180,12 +217,25 @@ export function createUiRegistry(options: {
       id,
       plugin: target.plugin,
       view: target.view,
+      sourceTitle: publication.title,
+      organizationId: publication.organizationId,
+      publishedTitle: view.title,
       title,
       placement: placement ?? view.placement,
       ui: instance.context,
       render: () => view.render(instance.context, target.input),
     });
-    instances.set(id, { view: opened, dispose: instance.dispose });
+    instances.set(id, { view: opened, target, dispose: instance.dispose });
+    if (before && instances.has(before)) {
+      const entries = [...instances];
+      for (const [key, value] of entries.slice(
+        entries.findIndex(([key]) => key === before),
+      )) {
+        if (key === id) continue;
+        instances.delete(key);
+        instances.set(key, value);
+      }
+    }
     changed();
     return id;
   }
@@ -197,6 +247,13 @@ export function createUiRegistry(options: {
     changed();
   }
   const ports: UiPorts = {
+    getLocation: () => location,
+    subscribeLocation(listener) {
+      locationListeners.add(listener);
+      return () => {
+        locationListeners.delete(listener);
+      };
+    },
     notice: (value, owner) => notice(value, ownerPath(owner)),
     close,
     open: async (target, placement, owner, signal) => {
@@ -282,6 +339,21 @@ export function createUiRegistry(options: {
   }
   return Object.freeze({
     getSnapshot: () => snapshot,
+    setLocation(id: string | null) {
+      const view = id ? instances.get(id)?.view : undefined;
+      const next = view
+        ? Object.freeze({
+            instanceId: view.id,
+            plugin: view.plugin,
+            view: view.view,
+            title: view.title,
+            resource: view.ui.resource,
+          })
+        : null;
+      if (JSON.stringify(location) === JSON.stringify(next)) return;
+      location = next;
+      for (const listener of locationListeners) listener();
+    },
     hasView: (target: ViewTarget) =>
       publications.get(target.plugin)?.views.has(target.view) ?? false,
     subscribe(listener: () => void) {
@@ -300,6 +372,9 @@ export function createUiRegistry(options: {
     publish<Bindings>(input: {
       plugin: UiPlugin<Bindings>;
       generation: string;
+      organizationId?: string;
+      rediscoverable?: boolean;
+      resource?: ResourceReference;
       bindings: Bindings;
       release?: () => void;
     }) {
@@ -307,8 +382,19 @@ export function createUiRegistry(options: {
       if (cleanupFailures.has(plugin.id)) throw cleanupFailures.get(plugin.id);
       if (publications.get(plugin.id)?.generation === input.generation) return;
       remove(plugin.id);
+      const residentViews = (plugin.residents ?? []).map((resident) => ({
+        ...resident,
+        id: `resident:${resident.id}`,
+        placement: "custom" as const,
+      }));
+      if (
+        residentViews.some((resident) =>
+          plugin.views.some((view) => view.id === resident.id),
+        )
+      )
+        throw new Error("Resident and view identities collide");
       const views: Publication["views"] = new Map(
-        plugin.views.map((view) => [
+        [...plugin.views, ...residentViews].map((view) => [
           view.id,
           {
             title: view.title,
@@ -329,16 +415,58 @@ export function createUiRegistry(options: {
             command.run({ ui, bindings: input.bindings }, text),
         ]),
       );
+      const facet = createUiFacet(
+        { pluginId: plugin.id, generation: input.generation },
+        ports,
+      );
+      const entries: EntryItem[] = (plugin.entries ?? []).map((entry) =>
+        Object.freeze({
+          plugin: plugin.id,
+          id: entry.id,
+          title: entry.title,
+          sourceTitle: plugin.title,
+          location: entry.location,
+          async run() {
+            if (publications.get(plugin.id)?.facet !== facet)
+              throw new Error("UI entry is no longer available");
+            const id = crypto.randomUUID();
+            const instance = facet.create({
+              instanceId: id,
+              resource: input.resource,
+            });
+            invocations.set(id, {
+              ...instance,
+              owners: [`plugin:${plugin.id}`, id],
+            });
+            try {
+              await entry.run({
+                ui: instance.context,
+                bindings: input.bindings,
+              });
+              instance.context.signal.throwIfAborted();
+            } catch (error) {
+              removeOwned(id);
+              changed();
+              throw error;
+            } finally {
+              invocations.delete(id);
+              instance.dispose();
+            }
+          },
+        }),
+      );
       publications.set(plugin.id, {
+        title: plugin.title,
+        organizationId: input.organizationId ?? plugin.id,
+        rediscoverable: input.rediscoverable === true,
         generation: input.generation,
-        facet: createUiFacet(
-          { pluginId: plugin.id, generation: input.generation },
-          ports,
-        ),
+        facet,
+        entries,
         navigation: plugin.views
-          .filter((view) => view.navigation)
+          .filter((view) => plugin.api === 1 && view.navigation)
           .map((view) => ({
             plugin: plugin.id,
+            sourceTitle: plugin.title,
             view: view.id,
             title: view.title,
             placement: view.placement,
@@ -347,10 +475,49 @@ export function createUiRegistry(options: {
         commands,
         release: input.release,
       });
+      for (const resident of residentViews)
+        open({
+          plugin: plugin.id,
+          view: resident.id,
+          resource: input.resource,
+        });
       changed(true);
     },
     remove,
     open,
+    /** Undo recreates a UI instance. Released addressable scopes require fresh discovery of the same generation. */
+    reopenTicket(id: string) {
+      const instance = instances.get(id);
+      if (!instance) return null;
+      const {
+          target,
+          view: { placement },
+        } = instance,
+        publication = publications.get(target.plugin);
+      const keys = [...instances.keys()],
+        next = keys[keys.indexOf(id) + 1];
+      const available = () =>
+        !!publication && publications.get(target.plugin) === publication;
+      return {
+        id,
+        target,
+        available,
+        rediscoverable: !!publication?.rediscoverable,
+        restore: () => {
+          const current = publications.get(target.plugin);
+          if (
+            !available() &&
+            !(
+              publication?.rediscoverable &&
+              current?.rediscoverable &&
+              current.generation === publication.generation
+            )
+          )
+            return null;
+          return open(target, placement, next);
+        },
+      };
+    },
     close,
     setTitle,
     notice,

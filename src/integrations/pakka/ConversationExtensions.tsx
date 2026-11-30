@@ -1,33 +1,70 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@astryxdesign/core/Button";
+import { Dialog } from "@astryxdesign/core/Dialog";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { Selector } from "@astryxdesign/core/Selector";
 import type { AgentRef } from "@pakka/protocol/pocket";
 import type { UiContext } from "@pakka/webui-sdk";
-import { conversationResource } from "./resources.js";
+import { UiIcon } from "@pakka/webui-sdk/icons";
 import type { attachPakkaExtensions } from "./extensions.js";
+import "./plugin-entries.css";
 
 type Attachments = ReturnType<typeof attachPakkaExtensions>;
-type Contribution = ReturnType<Attachments["views"]>[number];
+type Entry = ReturnType<Attachments["entries"]>[number];
+const entryKey = (entry: Entry) =>
+  JSON.stringify([entry.plugin.split(":").at(-1), entry.id]);
+function loadPins(key: string): string[] | null {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+    if (
+      Array.isArray(value) &&
+      value.length <= 3 &&
+      value.every((v) => typeof v === "string")
+    )
+      return value;
+  } catch {
+    /* Navigation preference can stay in memory when storage is unavailable. */
+  }
+  return null;
+}
 
-/** Generic target-specific contributions; each module supplies its own domain UI. */
+/** Entry registration is independent of page definitions and resident components. */
 export function ConversationExtensions({
   ui,
   target,
   extensions,
+  preferenceKey,
+  menuTarget,
 }: {
   ui: UiContext;
   target: AgentRef;
   extensions: Attachments;
+  preferenceKey: string;
+  menuTarget: HTMLElement;
 }) {
-  const [views, setViews] = useState<readonly Contribution[]>([]);
+  const [entries, setEntries] = useState<readonly Entry[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [source, setSource] = useState("");
+  const [pins, setPins] = useState<string[] | null>(() =>
+    loadPins(preferenceKey),
+  );
   const attached = useRef<Attachments | null>(null);
   const identity = JSON.stringify(target);
+  const root = useRef<HTMLElement>(null);
   useEffect(() => {
     const lifetime = new AbortController();
     const signal = AbortSignal.any([lifetime.signal, ui.signal]);
     let current: Attachments;
     const changed = () => {
-      if (!signal.aborted) setViews(current.views());
+      if (!signal.aborted)
+        setEntries(
+          current
+            .entries()
+            .filter((entry) => entry.location === "conversation"),
+        );
     };
     current = extensions.forConversation({
       target,
@@ -36,15 +73,15 @@ export function ConversationExtensions({
       changed,
     });
     attached.current = current;
-    setViews([]);
+    setEntries([]);
     setError(null);
     void current
       .refresh()
       .then(changed)
       .catch(() => {
         if (!signal.aborted) {
-          setViews([]);
-          setError("当前 Conversation 的插件未能读取。");
+          setEntries([]);
+          setError("本对话的插件功能未能读取。");
         }
       });
     return () => {
@@ -53,51 +90,176 @@ export function ConversationExtensions({
       try {
         current.dispose();
       } catch {
-        /* Registry reports and retains the cleanup failure. */
+        /* Registry retains and reports cleanup failures. */
       }
     };
   }, [extensions, ui, identity]);
-  if (!views.length && !error) return null;
+  const selected = pins ?? entries.slice(0, 3).map(entryKey);
+  function pin(entry: Entry) {
+    const key = entryKey(entry);
+    const next = selected.includes(key)
+      ? selected.filter((value) => value !== key)
+      : [...selected, key];
+    if (next.length > 3) return;
+    setPins(next);
+    try {
+      localStorage.setItem(preferenceKey, JSON.stringify(next));
+    } catch {
+      /* Device-only preference. */
+    }
+  }
+  async function run(entry: Entry) {
+    setError(null);
+    root.current?.closest("details")?.removeAttribute("open");
+    setOpen(false);
+    try {
+      await entry.run();
+    } catch {
+      if (!ui.signal.aborted) setError("插件功能暂不可用，请重读后再打开。");
+    }
+  }
+  if (!entries.length && !error) return null;
+  const sources = [...new Set(entries.map((entry) => entry.sourceTitle))];
+  const shown = entries.filter(
+    (entry) =>
+      (!source || entry.sourceTitle === source) &&
+      `${entry.title} ${entry.sourceTitle}`
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
   return (
-    <section className="flow compact" aria-label="Conversation 插件">
-      {error && <p role="alert">{error}</p>}
-      <div className="actions">
-        {views.map((view) => (
-          <Button
-            key={`${view.plugin}/${view.view}`}
-            label={view.title}
-            variant="ghost"
-            onClick={() => {
-              void ui
-                .open(
-                  {
-                    plugin: view.plugin,
-                    view: view.view,
-                    resource: conversationResource(target),
-                  },
-                  view.placement,
-                )
-                .catch(() => {
-                  if (!ui.signal.aborted)
-                    setError("插件界面暂不可用，请刷新插件后再打开。");
-                });
-            }}
-          />
-        ))}
-        {error && (
-          <Button
-            label="重读 Conversation 插件"
-            onClick={() => {
-              void attached.current
-                ?.refresh()
-                .then(() => {
-                  if (!ui.signal.aborted) setError(null);
-                })
-                .catch(() => {});
-            }}
-          />
-        )}
-      </div>
-    </section>
+    <>
+      {createPortal(
+        <section
+          ref={root}
+          className="conversation-plugin-menu"
+          aria-label="插件功能"
+        >
+          <p className="muted">插件功能</p>
+          {entries
+            .filter((entry) => selected.includes(entryKey(entry)))
+            .map((entry) => (
+              <button
+                key={entryKey(entry)}
+                type="button"
+                className="plugin-menu-entry"
+                onClick={() => void run(entry)}
+              >
+                <UiIcon name="grid" />
+                <span>
+                  {entry.title}
+                  <small>{entry.sourceTitle}</small>
+                </span>
+              </button>
+            ))}
+          {!!entries.length && (
+            <button
+              type="button"
+              className="plugin-menu-entry"
+              onClick={() => {
+                root.current?.closest("details")?.removeAttribute("open");
+                setOpen(true);
+              }}
+            >
+              <UiIcon name="search" />
+              <span>
+                本对话插件功能<small>查找与整理常用入口</small>
+              </span>
+            </button>
+          )}
+          {error && <p role="alert">{error}</p>}
+          {error && (
+            <Button
+              label="重读插件功能"
+              variant="ghost"
+              onClick={() => {
+                void attached.current
+                  ?.refresh()
+                  .then(() => {
+                    if (!ui.signal.aborted) setError(null);
+                  })
+                  .catch(() => {});
+              }}
+            />
+          )}
+        </section>,
+        menuTarget,
+      )}
+      <Dialog
+        isOpen={open}
+        onOpenChange={setOpen}
+        width="min(600px, calc(100vw - 24px))"
+        maxHeight="min(720px, calc(100dvh - 24px))"
+        aria-label="本对话插件功能"
+      >
+        <div className="plugin-entry-picker">
+          <header className="pane-heading">
+            <h2>本对话插件功能</h2>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="关闭插件功能"
+              onClick={() => setOpen(false)}
+            >
+              <UiIcon name="close" />
+            </button>
+          </header>
+          <p className="muted">最多固定 3 项到本对话菜单。</p>
+          <div className="plugin-entry-filters">
+            <TextInput
+              label="搜索插件功能"
+              isLabelHidden
+              placeholder="搜索功能或插件"
+              value={query}
+              onChange={setQuery}
+              controlClassName="touch-control"
+            />
+            <Selector
+              label="筛选插件来源"
+              isLabelHidden
+              value={source}
+              onChange={setSource}
+              options={[
+                { value: "", label: "全部插件" },
+                ...sources.map((name) => ({ value: name, label: name })),
+              ]}
+              presentation="adaptive"
+              controlClassName="touch-control"
+            />
+          </div>
+          <div className="plugin-entry-results">
+            {shown.map((entry) => (
+              <div className="plugin-entry-row" key={entryKey(entry)}>
+                <button
+                  type="button"
+                  className="plugin-menu-entry"
+                  onClick={() => void run(entry)}
+                >
+                  <UiIcon name="grid" />
+                  <span>
+                    {entry.title}
+                    <small>{entry.sourceTitle}</small>
+                  </span>
+                  <UiIcon name="chevron" />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={`${selected.includes(entryKey(entry)) ? "取消固定" : "固定"}${entry.title}`}
+                  aria-pressed={selected.includes(entryKey(entry))}
+                  disabled={
+                    !selected.includes(entryKey(entry)) && selected.length >= 3
+                  }
+                  onClick={() => pin(entry)}
+                >
+                  <UiIcon name="pin" />
+                </button>
+              </div>
+            ))}
+            {!shown.length && <p className="muted">没有匹配的插件功能。</p>}
+          </div>
+        </div>
+      </Dialog>
+    </>
   );
 }

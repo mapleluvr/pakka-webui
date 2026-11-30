@@ -32,11 +32,11 @@ export const extensionSettings = defineUiPlugin<ExtensionSettingsBindings>({
   runtime: "react19-astryx0.7.15",
   id: "extension-settings",
   version: "0.1.0",
-  title: "扩展与 facets",
+  title: "插件",
   views: [
     {
       id: "facets",
-      title: "扩展与 facets",
+      title: "插件",
       placement: "settings",
       navigation: true,
       render: ExtensionSettingsView,

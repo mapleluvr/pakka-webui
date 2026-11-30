@@ -31,17 +31,26 @@ export function useIdentityControls(props: {
   );
   const [token, setToken] = useState(props.initialCredential?.token ?? "");
   const [name, setName] = useState("");
-  const controls = (
+  const controls = (close: () => void, refresh: () => Promise<void>) => (
     <div className="identity flow">
       {props.connection ? (
         <>
           <p className="identity-name">{props.connection.person.name}</p>
           <p className="muted">已连接 Pakka</p>
           <Button
+            label="刷新插件"
+            variant="ghost"
+            clickAction={async () => {
+              await refresh();
+              close();
+            }}
+          />
+          <Button
             label="退出登录"
             variant="ghost"
             isDisabled={props.busy}
             onClick={() => {
+              close();
               void props.logout();
             }}
           />
@@ -49,7 +58,13 @@ export function useIdentityControls(props: {
       ) : (
         <>
           <p className="muted">{props.busy ? "正在连接…" : "尚未连接 Pakka"}</p>
-          <Button label="登录 Pakka" onClick={() => setOpen(true)} />
+          <Button
+            label="登录 Pakka"
+            onClick={() => {
+              close();
+              setOpen(true);
+            }}
+          />
           <Button
             label="重新连接"
             variant="ghost"

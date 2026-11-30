@@ -1,3 +1,5 @@
+import { UiIcon } from "../../sdk/icons.js";
+
 export function ComposerIcon({
   name,
 }: {
@@ -58,20 +60,7 @@ export function ComposerIcon({
   );
 }
 export function SettingsIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-    >
-      <path d="m9 3-.6 2.4-2.1 1.2L4 6l-2 3.5 1.7 1.8v2.4L2 15.5 4 19l2.3-.6 2.1 1.2L9 22h4l.6-2.4 2.1-1.2 2.3.6 2-3.5-1.7-1.8v-2.4L20 9.5 18 6l-2.3.6-2.1-1.2L13 3Z" />
-      <circle cx="11" cy="12.5" r="3" />
-    </svg>
-  );
+  return <UiIcon name="settings" width="20" height="20" />;
 }
 export function MicrophoneIcon() {
   return (

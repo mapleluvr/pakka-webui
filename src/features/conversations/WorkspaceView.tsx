@@ -2,6 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Selector } from "@astryxdesign/core/Selector";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { MoreMenu } from "@astryxdesign/core/MoreMenu";
+import { UiIcon } from "../../sdk/icons.js";
+import { WorkspaceDialog } from "./WorkspaceDialog.js";
+import {
+  WorkspaceDirectoryList,
+  sessionName,
+} from "./WorkspaceDirectoryList.js";
+import "./workspace-directory.css";
 import { WorkspaceEditor, type Editor } from "./WorkspaceEditor.js";
 import { PersonalOrganization } from "./PersonalOrganization.js";
 import type { UiViewProps } from "@pakka/webui-sdk";
@@ -10,7 +19,6 @@ import type {
   PocketPersonalNavigation,
   PocketNavigationAction,
 } from "@pakka/protocol/pocket";
-import { viewHref } from "../../host/links.js";
 import { conversationResource } from "../../integrations/pakka/resources.js";
 import { workspaceFeedback } from "./workspace-feedback.js";
 import {
@@ -44,6 +52,12 @@ export function WorkspaceView({ ui, bindings }: UiViewProps<PakkaConnection>) {
   const [conversationId, setConversationId] = useState("");
   const [resolving, setResolving] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [panel, setPanel] = useState<"sources" | "folders" | "locate" | null>(
+    null,
+  );
+  const [group, setGroup] = useState("none");
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [reopening, setReopening] = useState<string | null>(null);
   const [awaitingReopenRead, setAwaitingReopenRead] = useState(false);
   const reopenCheck = useRef<{ id: string } | null>(null);
@@ -103,6 +117,14 @@ export function WorkspaceView({ ui, bindings }: UiViewProps<PakkaConnection>) {
       });
     return () => controller.abort();
   }, [bindings, ui, refresh]);
+  useEffect(() => {
+    const update = (e: Event) => {
+      if ((e as CustomEvent).detail === bindings.person.id)
+        setRefresh((v) => v + 1);
+    };
+    window.addEventListener("pakka-workspace-changed", update);
+    return () => window.removeEventListener("pakka-workspace-changed", update);
+  }, [bindings]);
   useEffect(() => setOffset(0), [selected, folder, archived, search]);
   async function complete(
     confirmation:
@@ -198,7 +220,14 @@ export function WorkspaceView({ ui, bindings }: UiViewProps<PakkaConnection>) {
           },
         }),
       );
-    else if (editor.kind === "folder-delete")
+    else if (editor.kind === "move") {
+      if (editor.row.resourceId)
+        await personal({
+          kind: "assign",
+          resourceId: editor.row.resourceId,
+          folderId: editor.folderId || null,
+        });
+    } else if (editor.kind === "folder-delete")
       await personal({ kind: "folder.delete", folderId: editor.id });
     else
       await personal(
@@ -261,89 +290,176 @@ export function WorkspaceView({ ui, bindings }: UiViewProps<PakkaConnection>) {
         (archived === "all" || (archived === "archived") === row.archived) &&
         (folder === "*" ||
           (navigation?.assignments[row.resourceId ?? ""] ?? "") === folder) &&
-        `${row.name} ${row.ref.sessionId} ${row.ref.conversationId}`
+        [
+          row.name,
+          row.ref.sessionId,
+          row.ref.conversationId,
+          sessionName(row.ref.sessionId, sessions),
+        ]
+          .join(" ")
           .toLowerCase()
           .includes(search.toLowerCase()),
     )
     .sort((a, b) =>
       navigation?.mode === "session"
-        ? a.ref.sessionId.localeCompare(b.ref.sessionId) ||
+        ? sessionName(a.ref.sessionId, sessions).localeCompare(
+            sessionName(b.ref.sessionId, sessions),
+          ) ||
+          a.ref.sessionId.localeCompare(b.ref.sessionId) ||
           a.name.localeCompare(b.name)
         : a.name.localeCompare(b.name),
     );
+  const pageOffset = Math.min(
+    offset,
+    Math.max(0, Math.ceil(rows.length / 50) - 1) * 50,
+  );
   const defaults = sessions?.defaults;
   const selectedSession = sessions?.sessions.find((row) => row.id === selected);
+  const unavailable =
+    sessions?.sessions.filter((row) => row.status !== "ready") ?? [];
+  function createConversation() {
+    if (!defaults || blocked) return;
+    setEditor({
+      kind: "conversation",
+      name: "",
+      sessionId:
+        selectedSession?.status === "ready"
+          ? selectedSession.id
+          : (sessions?.sessions.find((row) => row.status === "ready")?.id ??
+            ""),
+      profile: defaults.profile,
+      cwd: "",
+    });
+  }
+  function clearFilters() {
+    setSearch("");
+    setSelected("*");
+    setFolder("*");
+    setArchived("active");
+  }
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      if (alive()) ui.notice({ tone: "success", message: "已复制" });
+    } catch {
+      if (alive())
+        ui.notice({ tone: "error", message: "复制失败，请选择原文复制。" });
+    }
+  }
   return (
-    <section className="flow">
-      <header className="feature-heading">
-        <div className="flow compact">
-          <p className="eyebrow">Workspace</p>
-          <h1>Conversations</h1>
-        </div>
-        <div className="actions">
-          <Button
-            label={loading ? "正在读取…" : "刷新工作台"}
+    <section className="workspace-directory">
+      <header className="workspace-directory-heading">
+        <h1>对话</h1>
+        <div className="workspace-directory-heading-actions">
+          <IconButton
+            label={loading ? "正在读取…" : "刷新对话目录"}
+            icon={<UiIcon name="refresh" />}
             variant="ghost"
+            className="workspace-directory-icon workspace-directory-refresh"
             isDisabled={loading}
             onClick={() => setRefresh((v) => v + 1)}
           />
           {sessions?.canCreate && defaults && (
-            <>
-              <Button
-                label="新建 Session"
-                isDisabled={blocked}
-                onClick={() =>
-                  setEditor({ kind: "session", name: "", cwd: defaults.cwd })
-                }
-              />
-              <Button
-                label="新建 Conversation"
-                isDisabled={
-                  blocked ||
-                  !sessions.sessions.some((row) => row.status === "ready")
-                }
-                onClick={() =>
-                  setEditor({
-                    kind: "conversation",
-                    name: "",
-                    sessionId:
-                      selectedSession?.status === "ready"
-                        ? selectedSession.id
-                        : (sessions.sessions.find(
-                            (row) => row.status === "ready",
-                          )?.id ?? ""),
-                    profile: defaults.profile,
-                    cwd: "",
-                  })
-                }
-              />
-            </>
+            <Button
+              label="新建对话"
+              isDisabled={
+                blocked ||
+                !sessions.sessions.some((row) => row.status === "ready")
+              }
+              onClick={createConversation}
+            />
           )}
+          <MoreMenu
+            label="目录操作"
+            icon={<UiIcon name="more" />}
+            className="workspace-directory-icon"
+            alignment="end"
+            presentation="adaptive"
+            items={[
+              { label: "Session 来源", onClick: () => setPanel("sources") },
+              ...(sessions?.canCreate && defaults
+                ? [
+                    {
+                      label: "新建 Session",
+                      isDisabled: blocked,
+                      onClick: () =>
+                        setEditor({
+                          kind: "session",
+                          name: "",
+                          cwd: defaults.cwd,
+                        }),
+                    },
+                  ]
+                : []),
+              ...(navigation
+                ? [
+                    {
+                      label: "文件夹与排序",
+                      onClick: () => setPanel("folders"),
+                    },
+                  ]
+                : []),
+              { label: "按 ID 打开原历史", onClick: () => setPanel("locate") },
+              {
+                label: "刷新目录",
+                isDisabled: loading,
+                onClick: () => setRefresh((v) => v + 1),
+              },
+            ]}
+          />
         </div>
       </header>
+      <div className="workspace-directory-subtitle">
+        已加载的对话 ·{" "}
+        <button
+          className="workspace-directory-text"
+          onClick={() => setPanel("sources")}
+        >
+          {sessions
+            ? sessions.sessions.filter((s) => s.status === "ready").length +
+              " 个 Session"
+            : "查看 Session 来源"}
+        </button>
+      </div>
       {(error ?? change.error) && (
         <p role="alert" className="error-text">
           {error ?? change.error}
         </p>
       )}
-      {awaitingReopenRead && (
-        <p role="status">
-          还不能确认 Session 是否已重新打开。请刷新工作台查看状态。
-        </p>
+      {(awaitingReopenRead || unavailable.length > 0) && (
+        <div className="workspace-directory-notice">
+          <div>
+            {awaitingReopenRead
+              ? "还不能确认 Session 是否已重新打开。请刷新目录查看状态。"
+              : unavailable.length + " 个 Session 尚未加载"}
+            <p className="muted">
+              已加载的对话仍可访问；已知引用可用于读取原历史。
+            </p>
+          </div>
+          <Button
+            label="查看来源"
+            variant="ghost"
+            onClick={() => setPanel("sources")}
+          />
+        </div>
       )}
       {(!change.busy || change.checking) && change.pending && (
-        <div className="surface flow compact">
-          <p>
-            {change.pending === "unreadable"
-              ? "本地保存记录不可读。请保留记录，不要重复保存。"
-              : `还不能确认是否${workspaceFeedback(change.pending).confirmed}。`}
-          </p>
-          {change.pending !== "unreadable" && (
-            <details>
-              <summary>保存详情</summary>
-              <p className="identifier">请求号 {change.pending.requestId}</p>
-            </details>
-          )}
+        <div className="workspace-directory-notice" role="status">
+          <div>
+            <p>
+              {change.pending === "unreadable"
+                ? "本地保存记录不可读。请保留记录，不要重复保存。"
+                : "还不能确认是否" +
+                  workspaceFeedback(change.pending).confirmed +
+                  "。"}
+            </p>
+            {change.pending !== "unreadable" && (
+              <details>
+                <summary>保存详情</summary>
+                <p className="identifier">请求号 {change.pending.requestId}</p>
+              </details>
+            )}
+          </div>
           <Button
             label={
               change.pending === "unreadable"
@@ -357,237 +473,317 @@ export function WorkspaceView({ ui, bindings }: UiViewProps<PakkaConnection>) {
           />
         </div>
       )}
-      {sessions && (
-        <div className="surface flow">
-          <div className="form-grid">
+      <div className="workspace-directory-toolbar">
+        <label className="workspace-directory-search">
+          <UiIcon name="search" />
+          <input
+            aria-label="搜索名称或 ID"
+            placeholder="搜索名称或 ID"
+            value={search}
+            autoComplete="off"
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+        <div className="workspace-directory-filters">
+          <Selector
+            label="所属 Session 筛选"
+            isLabelHidden
+            variant="ghost"
+            value={selected}
+            options={[
+              { value: "*", label: "全部 Session" },
+              ...(sessions?.sessions ?? []).map((row) => ({
+                value: row.id,
+                label: sessionName(row.id, sessions),
+              })),
+            ]}
+            onChange={setSelected}
+            presentation="adaptive"
+            controlClassName="touch-control"
+          />
+          <Selector
+            label="归档筛选"
+            isLabelHidden
+            variant="ghost"
+            value={archived}
+            options={[
+              { value: "active", label: "未归档" },
+              { value: "archived", label: "已归档" },
+              { value: "all", label: "全部状态" },
+            ]}
+            onChange={setArchived}
+            presentation="adaptive"
+            controlClassName="touch-control"
+          />
+        </div>
+      </div>
+      <div className="workspace-directory-meta">
+        <span>
+          {listing
+            ? rows.length + " 个对话"
+            : loading
+              ? "正在读取…"
+              : "目录尚未载入"}
+        </span>
+        <div className="workspace-directory-group-controls">
+          {(group === "folder" || folder !== "*") && (
             <Selector
-              label="Session"
-              value={selected}
+              label="文件夹筛选"
+              isLabelHidden
+              variant="ghost"
+              value={folder}
               options={[
-                { value: "*", label: "全部获准 Session" },
-                ...sessions.sessions.map((row) => ({
+                { value: "*", label: "全部文件夹" },
+                { value: "", label: "未分类" },
+                ...(navigation?.folders ?? []).map((row) => ({
                   value: row.id,
-                  label: `${row.name} · ${row.status === "ready" ? "已加载" : row.status === "unknown" ? "待核对" : "未加载"}`,
+                  label: row.name,
                 })),
               ]}
-              onChange={setSelected}
+              onChange={setFolder}
               presentation="adaptive"
               controlClassName="touch-control"
             />
-            <Selector
-              label="归档状态"
-              value={archived}
-              options={[
-                { value: "active", label: "未归档" },
-                { value: "archived", label: "已归档" },
-                { value: "all", label: "全部" },
-              ]}
-              onChange={setArchived}
-              presentation="adaptive"
-              controlClassName="touch-control"
-            />
-            <TextInput
-              label="搜索已加载的对话"
-              value={search}
-              onChange={setSearch}
-              controlClassName="touch-control"
-            />
-          </div>
-          {selectedSession && (
-            <div className="flow compact">
-              <p className="identifier">{selectedSession.id}</p>
-              {selectedSession.cwd && (
-                <p className="identifier">{selectedSession.cwd}</p>
-              )}
-              {selectedSession.problem?.canReopen && sessions.canCreate && (
+          )}
+          <span>分组</span>
+          <Selector
+            label="目录分组"
+            isLabelHidden
+            variant="ghost"
+            value={group}
+            options={[
+              { value: "none", label: "平铺" },
+              { value: "folder", label: "个人文件夹" },
+              { value: "session", label: "所属 Session" },
+            ]}
+            onChange={setGroup}
+            presentation="adaptive"
+            controlClassName="touch-control"
+          />
+        </div>
+      </div>
+      {listing &&
+        (rows.length ? (
+          <WorkspaceDirectoryList
+            rows={rows.slice(pageOffset, pageOffset + 50)}
+            allRows={listing.navigation ?? []}
+            sessions={sessions}
+            navigation={navigation}
+            group={group}
+            collapsed={collapsed}
+            toggle={(key) =>
+              setCollapsed((current) => {
+                const next = new Set(current);
+                if (next.has(key)) next.delete(key);
+                else next.add(key);
+                return next;
+              })
+            }
+            search={search}
+            expanded={expanded}
+            setExpanded={setExpanded}
+            setEditor={setEditor}
+            blocked={blocked}
+            admin={bindings.person.role === "admin"}
+            copy={(text) => void copy(text)}
+          />
+        ) : (
+          <div className="workspace-directory-empty">
+            <UiIcon name="chat" />
+            <h2>
+              {listing.navigation?.length ? "没有匹配的对话" : "从一个对话开始"}
+            </h2>
+            <p>
+              {listing.navigation?.length
+                ? "试试其他名称，或清除筛选。"
+                : "创建后，可以在这里查找与整理。"}
+            </p>
+            {listing.navigation?.length ? (
+              <Button label="清除筛选" variant="ghost" onClick={clearFilters} />
+            ) : (
+              sessions?.canCreate && (
                 <Button
-                  label="重新打开原 Session"
-                  isDisabled={!!reopening || awaitingReopenRead || loading}
-                  onClick={() => {
-                    void reopen(selectedSession.id);
-                  }}
+                  label="新建对话"
+                  onClick={createConversation}
+                  isDisabled={
+                    blocked ||
+                    !sessions.sessions.some((s) => s.status === "ready")
+                  }
                 />
-              )}
-              {selectedSession.problem &&
-                !selectedSession.problem.canReopen && (
-                  <p>来源当前不可得：{selectedSession.problem.kind}</p>
-                )}
-            </div>
-          )}
-        </div>
-      )}
-      {navigation && (
-        <PersonalOrganization
-          navigation={navigation}
-          blocked={blocked}
-          folder={folder}
-          setFolder={setFolder}
-          personal={personal}
-          setEditor={setEditor}
-        />
-      )}
-      {listing && (
-        <div className="surface flow">
-          <p className="muted">
-            {rows.length} 个匹配的已加载
-            Conversation。未加载来源可用已知引用读取保存历史。
-          </p>
-          <ul className="resource-list">
-            {rows.slice(offset, offset + 50).map((row) => (
-              <li
-                key={JSON.stringify([
-                  row.ref.sessionId,
-                  row.ref.conversationId,
-                ])}
-                className="flow compact"
-              >
-                <a
-                  className="resource-link"
-                  href={viewHref({
-                    plugin: "conversations",
-                    view: "history",
-                    resource: conversationResource(row.ref),
-                  })}
-                >
-                  <strong>
-                    {row.name}
-                    {row.archived ? " · 已归档" : ""}
-                  </strong>
-                  <span className="muted identifier">
-                    Session {row.ref.sessionId}
-                  </span>
-                  <span className="muted identifier">
-                    Conversation {row.ref.conversationId}
-                  </span>
-                </a>
-                <div className="actions">
-                  {bindings.person.role === "admin" && (
-                    <Button
-                      label={`管理 ${row.name}`}
-                      variant="ghost"
-                      isDisabled={blocked}
-                      onClick={() =>
-                        setEditor({
-                          kind: "metadata",
-                          row,
-                          name: row.name,
-                          archived: row.archived,
-                        })
-                      }
-                    />
-                  )}
-                  {navigation && row.resourceId && (
-                    <Selector
-                      label={`文件夹 · ${row.name}`}
-                      value={navigation.assignments[row.resourceId] ?? ""}
-                      options={[
-                        { value: "", label: "未分类" },
-                        ...navigation.folders.map((item) => ({
-                          value: item.id,
-                          label: item.name,
-                        })),
-                      ]}
-                      onChange={(folderId) => {
-                        void personal({
-                          kind: "assign",
-                          resourceId: row.resourceId!,
-                          folderId: folderId || null,
-                        });
-                      }}
-                      isDisabled={blocked}
-                      presentation="adaptive"
-                      controlClassName="touch-control"
-                    />
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-          {(rows.length > 50 || offset > 0) && (
-            <div className="actions">
-              <Button
-                label="上一页"
-                variant="ghost"
-                isDisabled={offset === 0}
-                onClick={() => setOffset((v) => Math.max(0, v - 50))}
-              />
-              <Button
-                label="下一页"
-                variant="ghost"
-                isDisabled={offset + 50 >= rows.length}
-                onClick={() => setOffset((v) => v + 50)}
-              />
-            </div>
-          )}
-        </div>
-      )}
-      <details className="surface">
-        <summary>高级定位</summary>
-        <form
-          className="flow"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (resolving || !sessionId.trim() || !conversationId.trim())
-              return;
-            setResolving(true);
-            setError(null);
-            void ui
-              .navigate(
-                conversationResource({
-                  sessionId: sessionId.trim(),
-                  conversationId: conversationId.trim(),
-                }),
               )
-              .then((result) => {
-                if (
-                  alive() &&
-                  result.status !== "ready" &&
-                  result.status !== "unloaded"
-                )
-                  setError(result.message ?? `原资源不可读：${result.status}`);
-              })
-              .catch((reason) => {
-                if (alive()) setError(describeFailure(reason));
-              })
-              .finally(() => {
-                if (alive()) setResolving(false);
-              });
-          }}
+            )}
+          </div>
+        ))}
+      {(rows.length > 50 || pageOffset > 0) && (
+        <div className="workspace-directory-pagination">
+          <Button
+            label="上一页"
+            variant="ghost"
+            isDisabled={pageOffset === 0}
+            onClick={() => setOffset(Math.max(0, pageOffset - 50))}
+          />
+          <span>
+            {pageOffset + 1}–{Math.min(pageOffset + 50, rows.length)} /{" "}
+            {rows.length}
+          </span>
+          <Button
+            label="下一页"
+            variant="ghost"
+            isDisabled={pageOffset + 50 >= rows.length}
+            onClick={() => setOffset(pageOffset + 50)}
+          />
+        </div>
+      )}
+      <footer className="workspace-directory-footer">
+        <span>
+          {navigation?.mode === "session"
+            ? "按 Session 与名称排序"
+            : "按名称排序"}{" "}
+          · 仅展示已加载来源
+        </span>
+        <Button
+          label="按 ID 打开原历史"
+          variant="ghost"
+          onClick={() => setPanel("locate")}
+        />
+      </footer>
+      {panel && !editor && (
+        <WorkspaceDialog
+          title={
+            {
+              sources: "Session 来源",
+              folders: "文件夹与排序",
+              locate: "打开已知原历史",
+            }[panel]
+          }
+          close={() => setPanel(null)}
         >
-          <h2>打开已知原历史</h2>
-          <div className="form-grid">
-            <TextInput
-              label="Session ID"
-              value={sessionId}
-              onChange={setSessionId}
-              controlClassName="touch-control"
-              autoComplete="off"
+          {panel === "sources" && (
+            <div className="flow">
+              <p className="muted">
+                一个 Session 可以包含多个对话。重新打开将沿用原 Session
+                身份与历史。
+              </p>
+              {awaitingReopenRead && (
+                <p role="status">重开结果待核对，请先刷新状态。</p>
+              )}
+              <Button
+                label={loading ? "正在读取…" : "刷新 Session 状态"}
+                variant="ghost"
+                isDisabled={loading}
+                onClick={() => setRefresh((v) => v + 1)}
+              />
+              <ul className="workspace-directory-sources">
+                {sessions?.sessions.map((row) => (
+                  <li key={row.id}>
+                    <div className="workspace-directory-source-heading">
+                      <strong>{sessionName(row.id, sessions)}</strong>
+                      <span>
+                        {row.status === "ready"
+                          ? "已加载"
+                          : row.status === "unknown"
+                            ? "待核对"
+                            : "未加载"}
+                      </span>
+                    </div>
+                    <p className="identifier">{row.id}</p>
+                    {row.cwd && <p className="identifier">{row.cwd}</p>}
+                    {row.problem && <p>来源状态：{row.problem.kind}</p>}
+                    {row.problem?.canReopen && sessions.canCreate && (
+                      <Button
+                        label="重新打开原 Session"
+                        isDisabled={
+                          !!reopening || awaitingReopenRead || loading
+                        }
+                        onClick={() => void reopen(row.id)}
+                      />
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {panel === "folders" && navigation && (
+            <PersonalOrganization
+              navigation={navigation}
+              blocked={blocked}
+              personal={personal}
+              setEditor={setEditor}
             />
-            <TextInput
-              label="Conversation ID"
-              value={conversationId}
-              onChange={setConversationId}
-              controlClassName="touch-control"
-              autoComplete="off"
-            />
-          </div>
-          <div>
-            <Button
-              label={resolving ? "正在核对…" : "读取原历史"}
-              type="submit"
-              isDisabled={
-                resolving || !sessionId.trim() || !conversationId.trim()
-              }
-            />
-          </div>
-        </form>
-      </details>
+          )}
+          {panel === "locate" && (
+            <form
+              className="flow"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (resolving || !sessionId.trim() || !conversationId.trim())
+                  return;
+                setResolving(true);
+                setError(null);
+                void ui
+                  .navigate(
+                    conversationResource({
+                      sessionId: sessionId.trim(),
+                      conversationId: conversationId.trim(),
+                    }),
+                  )
+                  .then((result) => {
+                    if (alive()) {
+                      if (
+                        result.status !== "ready" &&
+                        result.status !== "unloaded"
+                      )
+                        setError(
+                          result.message ?? "原资源不可读：" + result.status,
+                        );
+                      else setPanel(null);
+                    }
+                  })
+                  .catch((reason) => {
+                    if (alive()) setError(describeFailure(reason));
+                  })
+                  .finally(() => {
+                    if (alive()) setResolving(false);
+                  });
+              }}
+            >
+              {error && (
+                <p role="alert" className="error-text">
+                  {error}
+                </p>
+              )}
+              <TextInput
+                label="Session ID"
+                value={sessionId}
+                onChange={setSessionId}
+                controlClassName="touch-control"
+                autoComplete="off"
+              />
+              <TextInput
+                label="Conversation ID"
+                value={conversationId}
+                onChange={setConversationId}
+                controlClassName="touch-control"
+                autoComplete="off"
+              />
+              <Button
+                label={resolving ? "正在核对…" : "读取原历史"}
+                type="submit"
+                isDisabled={
+                  resolving || !sessionId.trim() || !conversationId.trim()
+                }
+              />
+            </form>
+          )}
+        </WorkspaceDialog>
+      )}
       <WorkspaceEditor
         ui={ui}
         bindings={bindings}
         editor={editor}
         setEditor={setEditor}
         sessions={sessions}
+        navigation={navigation}
         change={change}
         error={error}
         save={save}

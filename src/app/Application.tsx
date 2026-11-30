@@ -7,10 +7,8 @@ import {
 import type { ViewTarget } from "@pakka/webui-sdk";
 import { Theme } from "@astryxdesign/core/theme";
 import { neutralTheme } from "@astryxdesign/theme-neutral/built";
-import { Dialog } from "@astryxdesign/core/Dialog";
 import { IconButton } from "@astryxdesign/core/IconButton";
-import { Button } from "@astryxdesign/core/Button";
-import { InstanceView, CloseIcon } from "../host/InstanceView.js";
+import { InstanceView } from "../host/InstanceView.js";
 import type { UiRegistry } from "../host/registry.js";
 import {
   useIdentityControls,
@@ -25,11 +23,15 @@ import {
 import "./palettes.css";
 import { NoticeViewport } from "./NoticeViewport.js";
 import { WorkspaceNavigation } from "./WorkspaceNavigation.js";
-import { DeskDivider } from "../ui/DeskDivider.js";
 import { BrandMark } from "../ui/BrandMark.js";
 import { HomeView } from "./HomeView.js";
 import "./workspace.css";
 
+const narrow = matchMedia("(max-width:760px)");
+const watchWidth = (fn: () => void) => {
+  narrow.addEventListener("change", fn);
+  return () => narrow.removeEventListener("change", fn);
+};
 function MenuIcon() {
   return (
     <svg
@@ -62,6 +64,9 @@ export function Application({
   const themeMode = appearanceMode(preferences);
   const state = useSyncExternalStore(registry.subscribe, registry.getSnapshot);
   const navigation = useViewNavigation(registry, state, prepareView);
+  useEffect(() => {
+    registry.setLocation(navigation.active);
+  }, [registry, navigation.active, state.instances]);
   const [navOpen, setNavOpen] = useState(false);
   useEffect(() => {
     const current = state.instances.find(
@@ -69,7 +74,10 @@ export function Application({
     );
     document.title = current ? `${current.title} · Pakka` : "Pakka";
   }, [navigation.active, state.instances]);
-  useEffect(() => setNavOpen(false), [navigation.active]);
+  const mobile = useSyncExternalStore(watchWidth, () => narrow.matches);
+  useEffect(() => {
+    if (!mobile) setNavOpen(false);
+  }, [mobile]);
   useEffect(() => {
     for (const icon of document.querySelectorAll<HTMLLinkElement>(
       "link[data-brand-icon]",
@@ -97,22 +105,6 @@ export function Application({
     navigation.select(id);
     setNavOpen(false);
   }
-  function close(id: string) {
-    registry.close(id);
-    setNavOpen(false);
-    requestAnimationFrame(() =>
-      document.getElementById("main")?.focus({ preventScroll: true }),
-    );
-  }
-  const pages = (
-    <WorkspaceNavigation
-      state={state}
-      active={navigation.active}
-      linkClick={linkClick}
-      select={select}
-      close={close}
-    />
-  );
   const identityControls = useIdentityControls({
     ...identity,
     initialCredential,
@@ -141,31 +133,22 @@ export function Application({
             <span>Pakka</span>
           </a>
         </header>
-        <aside
-          id="workspace-sidebar"
-          className="sidebar"
-          aria-label="工作区导航"
-        >
-          <DeskDivider kind="sidebar" controls="workspace-sidebar" />
-          <a
-            className="brand"
-            href="#/"
-            onClick={linkClick}
-            aria-label="Pakka 首页"
-          >
-            <BrandMark />
-            <span>Pakka</span>
-          </a>
-          {pages}
-          {identity.connection && (
-            <Button
-              label="刷新插件"
-              variant="ghost"
-              clickAction={refreshExtensions}
-            />
-          )}
-          {identityControls.controls}
-        </aside>
+        <WorkspaceNavigation
+          key={identity.connection?.identity ?? "offline"}
+          registry={registry}
+          state={state}
+          active={navigation.active}
+          mobile={mobile}
+          drawer={navOpen}
+          dismiss={() => setNavOpen(false)}
+          linkClick={linkClick}
+          select={select}
+          restore={navigation.restore}
+          connection={identity.connection}
+          account={(close) =>
+            identityControls.controls(close, refreshExtensions)
+          }
+        />
         <main id="main" className="main" tabIndex={-1}>
           {!navigation.active && (
             <HomeView
@@ -177,7 +160,7 @@ export function Application({
               openLogin={identityControls.openLogin}
             />
           )}
-          {state.instances.map((view) => (
+          {state.instances.filter(view => view.placement !== "custom").map((view) => (
             <InstanceView
               key={view.id}
               view={view}
@@ -186,49 +169,13 @@ export function Application({
             />
           ))}
         </main>
+        {state.instances.filter(view => view.placement === "custom").map(view => <InstanceView key={view.id} view={view} registry={registry} active />)}
         <NoticeViewport
           registry={registry}
           notices={state.notices}
           announcement={state.announcement}
         />
       </div>
-      <Dialog
-        isOpen={navOpen}
-        width={360}
-        maxHeight="90dvh"
-        onOpenChange={setNavOpen}
-        aria-label="工作区导航"
-      >
-        <div className="navigation-sheet">
-          <header className="pane-heading">
-            <a
-              className="brand"
-              href="#/"
-              onClick={linkClick}
-              aria-label="Pakka 首页"
-            >
-              <BrandMark />
-              <span>Pakka</span>
-            </a>
-            <IconButton
-              className="icon-button"
-              label="关闭工作区导航"
-              icon={<CloseIcon />}
-              variant="ghost"
-              onClick={() => setNavOpen(false)}
-            />
-          </header>
-          {pages}
-          {identity.connection && (
-            <Button
-              label="刷新插件"
-              variant="ghost"
-              clickAction={refreshExtensions}
-            />
-          )}
-          {identityControls.controls}
-        </div>
-      </Dialog>
       {identityControls.dialog}
     </Theme>
   );

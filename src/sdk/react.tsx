@@ -1,4 +1,9 @@
-import { createContext, useContext, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import type { UiContext } from "./contracts.js";
 
 const InstanceContext = createContext<UiContext | null>(null);
@@ -13,6 +18,11 @@ export function UiContextProvider(props: {
       {props.children}
     </InstanceContext.Provider>
   );
+}
+
+export function useUiLocation() {
+  const ui = useUiContext();
+  return useSyncExternalStore(ui.subscribeLocation, ui.getLocation, () => null);
 }
 
 export function useUiContext(): UiContext {

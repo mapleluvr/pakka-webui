@@ -87,7 +87,7 @@ function confirmed(result: PocketClientResult) {
 }
 /** Known public mutation families with their own original-request lookup contracts. */
 export function useWorkspaceChange(
-  ui: UiContext,
+  ui: Pick<UiContext, "signal">,
   connection: PakkaConnection,
   scope: string,
 ) {

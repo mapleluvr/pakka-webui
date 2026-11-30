@@ -8,6 +8,10 @@ export type {
   UiCommand,
   UiContext,
   UiNotice,
+  UiLocation,
+  UiMetadata,
+  UiEntry,
+  UiResident,
   UiPlugin,
   UiRuntimeRequirement,
   UiValue,
@@ -33,7 +37,7 @@ export function assertUiRuntime(
     !requirement ||
     typeof requirement !== "object" ||
     !("api" in requirement) ||
-    requirement.api !== 1 ||
+    (requirement.api !== 1 && requirement.api !== 2) ||
     !("runtime" in requirement) ||
     requirement.runtime !== "react19-astryx0.7.15"
   )
@@ -47,7 +51,38 @@ export function defineUiPlugin<Bindings = undefined>(
   assertUiRuntime(plugin);
   if (!identifier(plugin.id) || !plugin.version || !plugin.title.trim())
     throw new Error("Invalid UI plugin identity");
-  for (const entries of [plugin.views, plugin.commands ?? []]) {
+  if (plugin.api === 2) {
+    if (
+      !plugin.metadata ||
+      [
+        "description",
+        "publisher",
+        "source",
+        "interaction",
+        "capabilities",
+      ].some((key) => {
+        const value =
+          plugin.metadata?.[key as keyof NonNullable<typeof plugin.metadata>];
+        return (
+          typeof value !== "string" || !value.trim() || value.length > 2048
+        );
+      })
+    )
+      throw new Error("UI API 2 requires complete plugin metadata");
+  } else if (plugin.entries || plugin.residents)
+    throw new Error("UI entries and residents require API 2");
+  for (const entry of plugin.entries ?? [])
+    if (
+      !["conversation", "workbench", "settings"].includes(entry.location) ||
+      typeof entry.run !== "function"
+    )
+      throw new Error("Invalid UI entry");
+  for (const entries of [
+    plugin.views,
+    plugin.commands ?? [],
+    plugin.entries ?? [],
+    plugin.residents ?? [],
+  ]) {
     const ids = new Set<string>();
     for (const entry of entries) {
       if (!identifier(entry.id) || !entry.title.trim() || ids.has(entry.id))
@@ -57,6 +92,23 @@ export function defineUiPlugin<Bindings = undefined>(
   }
   return Object.freeze({
     ...plugin,
+    ...(plugin.metadata
+      ? { metadata: Object.freeze({ ...plugin.metadata }) }
+      : {}),
+    ...(plugin.entries
+      ? {
+          entries: Object.freeze(
+            plugin.entries.map((entry) => Object.freeze({ ...entry })),
+          ),
+        }
+      : {}),
+    ...(plugin.residents
+      ? {
+          residents: Object.freeze(
+            plugin.residents.map((resident) => Object.freeze({ ...resident })),
+          ),
+        }
+      : {}),
     views: Object.freeze(
       plugin.views.map((view) => Object.freeze({ ...view })),
     ),

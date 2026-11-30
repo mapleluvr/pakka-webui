@@ -53,11 +53,13 @@ function conversationPlugin(extensions: PakkaExtensions, registry: UiRegistry) {
       <ConversationView
         {...props}
         onTitle={title}
-        contributions={(target) => (
+        contributions={(target, menuTarget) => (
           <ConversationExtensions
+            menuTarget={menuTarget}
             ui={props.ui}
             target={target}
             extensions={extensions}
+            preferenceKey={JSON.stringify(["pakka.plugin-menu", props.bindings.serverId, props.bindings.person.id])}
           />
         )}
       />
@@ -240,7 +242,7 @@ function Root() {
       registry.publish({
         plugin: extensionSettings,
         generation: connection.identity,
-        bindings: { connection, synchronize: attached.refresh },
+        bindings: { connection, synchronize: attached.refresh, registry, extensions: attached },
       });
     void attached.refresh().catch(() => {
       if (!connection.signal.aborted)

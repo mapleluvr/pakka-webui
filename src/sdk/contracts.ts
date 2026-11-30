@@ -16,7 +16,28 @@ export type UiValue =
   | readonly UiValue[]
   | { readonly [key: string]: UiValue };
 
-export type SurfacePlacement = "page" | "panel" | "sheet" | "settings";
+export type SurfacePlacement =
+  | "page"
+  | "panel"
+  | "sheet"
+  | "settings"
+  | "custom";
+
+export interface UiMetadata {
+  readonly description: string;
+  readonly publisher: string;
+  readonly source: string;
+  readonly interaction: string;
+  readonly capabilities: string;
+}
+/** Current reading context. Observing it grants no authority over its resource. */
+export interface UiLocation {
+  readonly instanceId: string;
+  readonly plugin: string;
+  readonly view: string;
+  readonly title: string;
+  readonly resource?: ResourceReference;
+}
 
 export interface ViewTarget {
   readonly plugin: string;
@@ -58,7 +79,7 @@ export interface CommandTarget {
   readonly command: string;
 }
 
-/** One open instance, not a global application object or a backend capability. */
+/** One UI lifetime: an opened view, invocation or resident component. */
 export interface UiContext {
   readonly instanceId: string;
   readonly pluginId: string;
@@ -66,6 +87,8 @@ export interface UiContext {
   readonly resource?: ResourceReference;
   /** Cancels UI subscriptions/reads; it is not cancellation of accepted service work. */
   readonly signal: AbortSignal;
+  getLocation(): UiLocation | null;
+  subscribeLocation(listener: () => void): () => void;
   notice(notice: UiNotice): void;
   open(target: ViewTarget, placement?: SurfacePlacement): Promise<string>;
   navigate(reference: ResourceReference): Promise<ResourceResolution>;
@@ -104,8 +127,19 @@ export interface UiCommand<Bindings = undefined> {
   ): void | Promise<void>;
 }
 
+export interface UiEntry<Bindings = undefined> {
+  readonly id: string;
+  readonly title: string;
+  readonly location: "conversation" | "workbench" | "settings";
+  run(props: UiViewProps<Bindings>): void | Promise<void>;
+}
+export interface UiResident<Bindings = undefined> {
+  readonly id: string;
+  readonly title: string;
+  readonly render: ComponentType<UiViewProps<Bindings>>;
+}
 export interface UiRuntimeRequirement {
-  readonly api: 1;
+  readonly api: 1 | 2;
   /** Explicit build-time requirement; do not infer it from the currently loaded SDK. */
   readonly runtime: "react19-astryx0.7.15";
 }
@@ -114,6 +148,10 @@ export interface UiPlugin<Bindings = undefined> extends UiRuntimeRequirement {
   readonly id: string;
   readonly version: string;
   readonly title: string;
+  /** Required for API 2; API 1 publications are explicitly identified as legacy metadata. */
+  readonly metadata?: UiMetadata;
+  readonly entries?: readonly UiEntry<Bindings>[];
+  readonly residents?: readonly UiResident<Bindings>[];
   readonly views: readonly UiView<Bindings>[];
   readonly commands?: readonly UiCommand<Bindings>[];
 }

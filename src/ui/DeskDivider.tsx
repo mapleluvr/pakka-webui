@@ -4,8 +4,8 @@ import type { PointerEvent } from "react";
 const desktop = "(min-width: 761px) and (pointer: fine)";
 const settings = {
   sidebar: {
-    initial: 240,
-    min: 168,
+    initial: 300,
+    min: 220,
     max: 400,
     property: "--desk-sidebar",
     label: "导航栏宽度",

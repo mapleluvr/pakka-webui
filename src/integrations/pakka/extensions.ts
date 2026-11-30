@@ -17,7 +17,8 @@ import {
   type ExtensionRegistration,
 } from "@pakka/protocol/extensions";
 import type { AgentRef } from "@pakka/protocol/pocket";
-import type { UiRegistry } from "../../host/registry.js";
+import { viewHref } from "../../host/links.js";
+import type { EntryItem, UiRegistry } from "../../host/registry.js";
 import { requestSignal, type PakkaConnection } from "./connection.js";
 import { conversationReference, conversationResource } from "./resources.js";
 
@@ -72,17 +73,21 @@ interface ConversationExtensionScope {
   readonly target: AgentRef;
   readonly signal: AbortSignal;
   readonly instanceId: string;
+  readonly independentPage?: boolean;
   readonly changed?: () => void;
+  readonly pageTarget?: PakkaExtensions["pageTarget"];
 }
 export interface PakkaExtensions {
   refresh(): Promise<void>;
   prepare(target: ViewTarget): Promise<void>;
-  views(): readonly {
-    plugin: string;
-    view: string;
-    title: string;
-    placement: "page" | "panel" | "sheet" | "settings";
-  }[];
+  pageTarget(target: AgentRef, extension: string, view: string): ViewTarget;
+  runEntry(
+    target: AgentRef,
+    extension: string,
+    entry: string,
+    signal: AbortSignal,
+  ): Promise<void>;
+  entries(): readonly EntryItem[];
   forConversation(scope: ConversationExtensionScope): PakkaExtensions;
   dispose(): void;
 }
@@ -104,11 +109,10 @@ export function attachPakkaExtensions(
   const children = new Set<PakkaExtensions>();
   const restored = new Map<
     string,
-    { resource: string; loading: Promise<void> }
+    { resource: string; loading: Promise<void>; release(): void }
   >();
   const failures = new Map<string, string>();
   let backend = new Map<string, ExtensionRegistration>();
-  let discovered = new Map<string, ExtensionRegistration>();
   let refreshing: Promise<void> | null = null;
   function report(id: string, generation: string, reason: unknown) {
     const key = `${id}:${generation}`;
@@ -133,7 +137,15 @@ export function attachPakkaExtensions(
     const views = row.manifest.interfaces.filter(
       (view) => view.scope === (scope ? "conversation" : "app"),
     );
-    if (!views.length) return;
+    const entries = (row.manifest.entries ?? []).filter(
+      (entry) => entry.scope === (scope ? "conversation" : "app"),
+    );
+    const residents = scope?.independentPage
+      ? []
+      : (row.manifest.residents ?? []).filter(
+          (resident) => resident.scope === (scope ? "conversation" : "app"),
+        );
+    if (!views.length && !entries.length && !residents.length) return;
     const publication = new AbortController();
     const active = AbortSignal.any([signal, publication.signal]);
     const loading = AbortSignal.any([active, AbortSignal.timeout(30000)]);
@@ -161,12 +173,86 @@ export function attachPakkaExtensions(
       ]);
       active.throwIfAborted();
       const id = pluginId(row.manifest.id);
+      const renderExport = (name: string) => {
+        const component = module[name];
+        if (
+          !component ||
+          (typeof component !== "function" && typeof component !== "object")
+        )
+          throw new Error(`缺少 React 界面出口：${name}`);
+        return (props: UiViewProps<ExtensionServiceBinding>) => {
+          if (
+            scope &&
+            props.ui.resource?.id !== conversationResource(scope.target).id
+          )
+            throw new Error("插件资源与服务绑定不符。");
+          return createElement(
+            component as ComponentType<UiViewProps<ExtensionServiceBinding>>,
+            props,
+          );
+        };
+      };
+      const openInterface = async (ui: UiContext, viewId: string) => {
+        active.throwIfAborted();
+        ui.signal.throwIfAborted();
+        const view = views.find((view) => view.id === viewId);
+        if (!view) throw new Error("插件入口界面不可用。");
+        if (view.slot === "page" || view.slot === "settings") {
+          location.hash = viewHref(
+            scope
+              ? (scope.pageTarget ?? pageTarget)(
+                  scope.target,
+                  row.manifest.id,
+                  view.id,
+                )
+              : { plugin: id, view: view.id },
+          );
+        } else
+          await ui.open({
+            plugin: id,
+            view: view.id,
+            ...(scope ? { resource: conversationResource(scope.target) } : {}),
+          });
+      };
       const plugin = defineUiPlugin<ExtensionServiceBinding>({
         api: requirement.api,
         runtime: requirement.runtime,
         id,
         version: row.manifest.version,
         title: row.manifest.title,
+        metadata: row.manifest.metadata,
+        ...(requirement.api === 2
+          ? {
+              entries: entries.map((entry) => {
+                const handler = entry.export ? module[entry.export] : undefined;
+                if (entry.export && typeof handler !== "function")
+                  throw new Error(`缺少 UI 动作出口：${entry.export}`);
+                return {
+                  id: entry.id,
+                  title: entry.title,
+                  location: entry.location,
+                  async run(props: UiViewProps<ExtensionServiceBinding>) {
+                    active.throwIfAborted();
+                    if (entry.interface)
+                      await openInterface(props.ui, entry.interface);
+                    else
+                      await (
+                        handler as (
+                          props: UiViewProps<ExtensionServiceBinding>,
+                        ) => unknown
+                      )(props);
+                    active.throwIfAborted();
+                    props.ui.signal.throwIfAborted();
+                  },
+                };
+              }),
+              residents: residents.map((resident) => ({
+                id: resident.id,
+                title: resident.title,
+                render: renderExport(resident.export),
+              })),
+            }
+          : {}),
         views: views.map((view) => {
           const component = module[view.export];
           if (
@@ -213,6 +299,19 @@ export function attachPakkaExtensions(
                 text: string,
               ) {
                 if (text.trim()) throw new Error("此界面命令不接受参数。");
+                if (view.slot === "page" || view.slot === "settings") {
+                  const target = scope?.pageTarget?.(
+                    scope.target,
+                    row.manifest.id,
+                    view.id,
+                  );
+                  if (target || !scope) {
+                    location.hash = viewHref(
+                      target ?? { plugin: id, view: view.id },
+                    );
+                    return;
+                  }
+                }
                 await ui.open({
                   plugin: id,
                   view: view.id,
@@ -237,6 +336,9 @@ export function attachPakkaExtensions(
         plugin,
         bindings,
         generation: row.generation,
+        organizationId: extensionUiId(row.manifest.id),
+        rediscoverable: scope?.independentPage,
+        ...(scope ? { resource: conversationResource(scope.target) } : {}),
         release,
       });
       publications.set(row.manifest.id, row.generation);
@@ -258,7 +360,6 @@ export function attachPakkaExtensions(
         .filter((row) => row.facet === "webui")
         .map((row) => [row.manifest.id, row]),
     );
-    discovered = webui;
     for (const [id, generation] of publications) {
       const current = webui.get(id);
       if (
@@ -300,7 +401,7 @@ export function attachPakkaExtensions(
           try {
             await synchronize();
           } catch (error) {
-            if (scope) for (const id of [...publications.keys()]) remove(id);
+            for (const id of [...publications.keys()]) remove(id);
             throw error;
           } finally {
             scope?.changed?.();
@@ -322,8 +423,46 @@ export function attachPakkaExtensions(
   };
   const timer = window.setInterval(update, 10000);
   window.addEventListener("focus", update);
-  return {
+  function pageTarget(
+    target: AgentRef,
+    extension: string,
+    view: string,
+  ): ViewTarget {
+    // An addressable page owns an independently resolved scope. Closing the conversation tab leaves the page alive.
+    const resource = conversationResource(target);
+    const owner =
+      [...restored].find(([, r]) => r.resource === resource.id)?.[0] ??
+      crypto.randomUUID();
+    return { plugin: `conversation:${owner}:${extension}`, view, resource };
+  }
+  const api: PakkaExtensions = {
     refresh,
+    pageTarget,
+    async runEntry(target, extension, entry, callerSignal) {
+      const destination = pageTarget(target, extension, "__entry");
+      const owner = destination.plugin.split(":")[1]!;
+      try {
+        await api.prepare(destination);
+        callerSignal.throwIfAborted();
+        signal.throwIfAborted();
+        const action = registry
+          .getSnapshot()
+          .entries.find(
+            (item) => item.plugin === destination.plugin && item.id === entry,
+          );
+        if (!action) throw new Error("插件入口当前不可用。");
+        await action.run();
+      } finally {
+        if (
+          !registry
+            .getSnapshot()
+            .instances.some((item) =>
+              item.plugin.startsWith(`conversation:${owner}:`),
+            )
+        )
+          restored.get(owner)?.release();
+      }
+    },
     async prepare(destination) {
       if (registry.hasView(destination) || scope) return;
       const match =
@@ -343,6 +482,7 @@ export function attachPakkaExtensions(
         await previous.loading;
         return;
       }
+      let release = () => {};
       const loading = (async () => {
         const { resolution } = await connection.services.request(
           { op: "resource.resolve", reference },
@@ -356,6 +496,8 @@ export function attachPakkaExtensions(
           target: resolution.target,
           signal,
           instanceId: owner,
+          independentPage: true,
+          pageTarget,
         });
         let unsubscribe = () => {};
         const owned: PakkaExtensions = {
@@ -367,6 +509,7 @@ export function attachPakkaExtensions(
             child.dispose();
           },
         };
+        release = () => owned.dispose();
         const prefix = `conversation:${owner}:`;
         unsubscribe = registry.onClose((view) => {
           if (
@@ -385,7 +528,7 @@ export function attachPakkaExtensions(
           throw reason;
         }
       })();
-      restored.set(match[1]!, { resource, loading });
+      restored.set(match[1]!, { resource, loading, release: () => release() });
       try {
         await loading;
       } catch (reason) {
@@ -394,7 +537,10 @@ export function attachPakkaExtensions(
       }
     },
     forConversation(input) {
-      const child = attachPakkaExtensions(connection, registry, input);
+      const child = attachPakkaExtensions(connection, registry, {
+        ...input,
+        pageTarget,
+      });
       const owned = {
         ...child,
         dispose() {
@@ -405,20 +551,12 @@ export function attachPakkaExtensions(
       children.add(owned);
       return owned;
     },
-    views() {
-      return [...publications.keys()].flatMap((id) => {
-        const row = discovered.get(id);
-        return (
-          row?.manifest.interfaces
-            .filter((view) => view.scope === "conversation")
-            .map((view) => ({
-              plugin: pluginId(id),
-              view: view.id,
-              title: view.title,
-              placement: view.slot,
-            })) ?? []
+    entries() {
+      return registry
+        .getSnapshot()
+        .entries.filter((entry) =>
+          [...publications.keys()].some((id) => entry.plugin === pluginId(id)),
         );
-      });
     },
     dispose() {
       lifetime.abort();
@@ -444,6 +582,7 @@ export function attachPakkaExtensions(
         throw new AggregateError(errors, "插件界面清理未确认。");
     },
   };
+  return api;
 }
 
 /** Exact slash aliases only; inactive/ambiguous/unsupported commands never fall through to a model message. */
@@ -489,7 +628,7 @@ export async function dispatchExtensionCommand(
     );
     if (row.facet !== "backend" || !action)
       throw new Error("命令的 Backend action 声明不可用。");
-    let input;
+    let input: ReturnType<typeof decodeValue>;
     try {
       input = decodeValue(action.input, JSON.parse(match[2]?.trim() || "{}"));
     } catch {

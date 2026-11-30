@@ -5,6 +5,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { UiContextProvider } from "@pakka/webui-sdk/react";
 import type { OpenView, UiRegistry } from "./registry.js";
+import "./surfaces.css";
 
 export function CloseIcon() {
   return (
@@ -56,6 +57,17 @@ export function InstanceView({
       <ViewBoundary close={close}>{view.render()}</ViewBoundary>
     </UiContextProvider>
   );
+  if (view.placement === "custom") {
+    return (
+      <div
+        className="plugin-surface-root"
+        data-plugin={view.organizationId}
+        aria-label={`${view.sourceTitle} · ${view.title}`}
+      >
+        {content}
+      </div>
+    );
+  }
   if (view.placement === "sheet" || view.placement === "panel") {
     return (
       <Dialog
