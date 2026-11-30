@@ -1,6 +1,23 @@
 import type { ReactNode, SVGProps } from "react";
 
 const drawings = {
+  // The established Conversation settings artwork, centered in the shared viewBox.
+  settings: (
+    <g transform="translate(1 -.5)">
+      <path d="m9 3-.6 2.4-2.1 1.2L4 6l-2 3.5 1.7 1.8v2.4L2 15.5 4 19l2.3-.6 2.1 1.2L9 22h4l.6-2.4 2.1-1.2 2.3.6 2-3.5-1.7-1.8v-2.4L20 9.5 18 6l-2.3.6-2.1-1.2L13 3Z" />
+      <circle cx="11" cy="12.5" r="3" />
+    </g>
+  ),
+  folder: <path d="M3 6h7l2 2h9v11H3z M3 8V5h7l2 2" />,
+  panels: <path d="M4 8h13v12H4z M8 4h13v12" />,
+  grid: <path d="M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z" />,
+  chat: <path d="M4 5h16v11H9l-4 4v-4H4z" />,
+  trash: <path d="M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 10v7 M14 10v7" />,
+  chevronDown: <path d="m7 10 5 5 5-5" />,
+  close: <path d="m6 6 12 12M18 6 6 18" />,
+  menu: <path d="M4 6h16 M4 12h16 M4 18h16" />,
+  refresh: <path d="M20 10a8 8 0 1 0-.8 6 M20 4v6h-6" />,
+
   pin: <path d="M9 3h6l-1 6 4 4v2H6v-2l4-4-1-6m3 12v6" />,
   link: (
     <path d="m9 15 6-6m-8 5-2 2a4 4 0 0 0 6 5l3-3m-3-12 3-3a4 4 0 0 1 6 5l-2 2" />

@@ -27,6 +27,13 @@ export function useViewNavigation(
   const [active, setActive] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const activeRef = useRef<string | null>(null);
+  const visits = useRef<string[]>([]);
+  const lastClose = useRef<{
+    id: string;
+    previous: string[];
+    scroll: number;
+  } | null>(null);
+  const restored = useRef(new Map<string, boolean>());
   const known = useRef(new Set<string>());
   const publications = useRef(snapshot.navigation);
   const fromRoute = useRef(new Set<string>());
@@ -41,6 +48,8 @@ export function useViewNavigation(
       if (activeRef.current)
         scroll.current.set(activeRef.current, window.scrollY);
       activeRef.current = id;
+      if (id)
+        visits.current = [...visits.current.filter((key) => key !== id), id];
       setActive(id);
       setUnavailable(null);
       const href = view ? address(view) : "#/";
@@ -59,15 +68,31 @@ export function useViewNavigation(
   useEffect(
     () =>
       registry.onClose((view) => {
+        const pos = visits.current.indexOf(view.id);
+        lastClose.current = {
+          id: view.id,
+          previous: pos < 0 ? [] : visits.current.slice(0, pos),
+          scroll:
+            activeRef.current === view.id
+              ? window.scrollY
+              : (scroll.current.get(view.id) ?? 0),
+        };
+        visits.current = visits.current.filter(
+          (id) =>
+            id !== view.id &&
+            registry.getSnapshot().instances.some((v) => v.id === id),
+        );
         if (activeRef.current !== view.id) return;
         select(
-          registry
-            .getSnapshot()
-            .instances.filter(
-              (item) =>
-                item.placement === "page" || item.placement === "settings",
-            )
-            .at(-1)?.id ?? null,
+          visits.current.at(-1) ??
+            registry
+              .getSnapshot()
+              .instances.filter(
+                (item) =>
+                  item.placement === "page" || item.placement === "settings",
+              )
+              .at(-1)?.id ??
+            null,
           "replace",
         );
       }),
@@ -83,9 +108,15 @@ export function useViewNavigation(
     );
     known.current = new Set(snapshot.instances.map((view) => view.id));
     const last = created.at(-1);
-    if (last)
-      select(last.id, fromRoute.current.delete(last.id) ? "existing" : "push");
-    else if (activeRef.current && !known.current.has(activeRef.current)) {
+    if (last) {
+      const foreground = restored.current.get(last.id) ?? true;
+      restored.current.delete(last.id);
+      if (foreground)
+        select(
+          last.id,
+          fromRoute.current.delete(last.id) ? "existing" : "push",
+        );
+    } else if (activeRef.current && !known.current.has(activeRef.current)) {
       if (publicationChanged) {
         // Keep the stable destination while a connection/publication is unavailable.
         activeRef.current = null;
@@ -181,5 +212,35 @@ export function useViewNavigation(
       route.current();
     }
   }
-  return { active, unavailable, select, linkClick };
+  async function restore(
+    ticket: NonNullable<ReturnType<UiRegistry["reopenTicket"]>>,
+    foreground: boolean,
+    allowed: () => boolean,
+  ) {
+    const initial = activeRef.current,
+      href = location.hash;
+    if (!ticket.available() && ticket.rediscoverable && prepare)
+      await prepare(ticket.target);
+    if (!allowed()) return null;
+    const id = ticket.restore();
+    if (!id) return null;
+    const remembered = lastClose.current;
+    if (remembered?.id === ticket.id) {
+      const prior = remembered.previous
+        .filter((k) => visits.current.includes(k))
+        .at(-1);
+      visits.current.splice(
+        prior ? visits.current.indexOf(prior) + 1 : 0,
+        0,
+        id,
+      );
+      scroll.current.set(id, remembered.scroll);
+    }
+    restored.current.set(
+      id,
+      foreground && initial === activeRef.current && href === location.hash,
+    );
+    return id;
+  }
+  return { active, unavailable, select, linkClick, restore };
 }

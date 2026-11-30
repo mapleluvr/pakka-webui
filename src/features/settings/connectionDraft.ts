@@ -17,6 +17,7 @@ import {
 export type Layer =
   | "new-provider"
   | "provider-override"
+  | "connection"
   | "provider"
   | "new-definition"
   | "new-override"
@@ -35,6 +36,7 @@ export interface Draft extends FieldDraft {
 export const labels: Record<Layer, string> = {
   "new-provider": "新建提供商",
   "provider-override": "配置目录提供商",
+  connection: "连接设置",
   provider: "提供商设置",
   "new-definition": "添加模型定义",
   "new-override": "覆盖目录模型",
@@ -45,7 +47,7 @@ export function newProvider(layer: Layer) {
   return layer === "new-provider" || layer === "provider-override";
 }
 export function modelLayer(layer: Layer) {
-  return !newProvider(layer) && layer !== "provider";
+  return !newProvider(layer) && layer !== "provider" && layer !== "connection";
 }
 export function locate(
   view: ModelConfigurationView,
@@ -77,6 +79,7 @@ export function locate(
 export function prepareDraft(
   d: Draft,
   catalog: { models: ModelCatalogItem[]; ready: boolean } | null,
+  builtin = false,
 ) {
   const { layer, provider, model } = d.target,
     ctx = locate(d.base, d.target),
@@ -89,15 +92,21 @@ export function prepareDraft(
   if (fieldControls(d).some((c) => c.error))
     throw Error("请修正下方标出的字段。");
   if (!key) throw Error("请填写提供商 ID。");
-  if (!newProvider(layer) && !Object.hasOwn(ctx.providers, key))
+  if (
+    !newProvider(layer) &&
+    !Object.hasOwn(ctx.providers, key) &&
+    !(builtin && (layer === "new-override" || layer === "connection"))
+  )
     throw Error("此提供商已不在当前配置中，请重新选择。");
   if (newProvider(layer) && Object.hasOwn(ctx.providers, key))
     throw Error("此提供商已配置，请打开原对象。");
   if (
     layer === "new-provider" &&
-    catalog?.models.some((m) => m.provider === key)
+    (builtin || catalog?.models.some((m) => m.provider === key))
   )
-    throw Error("目录已有此提供商，请选择「配置目录提供商」。");
+    throw Error(
+      "目录已有此提供商，请从提供商列表打开；自定义代理请使用独立 ID。",
+    );
   if (layer === "new-provider" && (!data.api || !data.baseUrl || !id))
     throw Error("请补全聊天协议、Base URL 和首个模型 ID。");
   if (layer === "provider-override" && !data.baseUrl)

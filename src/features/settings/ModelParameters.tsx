@@ -26,37 +26,50 @@ export function TextField({
   label,
   numeric = false,
   placeholder,
+  restore = false,
 }: {
   form: ModelForm;
   path: Path;
   label: string;
   numeric?: boolean;
   placeholder?: string;
+  restore?: boolean;
 }) {
   const change = form.change(path),
     value = form.value(path),
     managed = form.protected(path);
   if (!form.regular(path)) return <small>{label}：见原生参数</small>;
   return (
-    <label className="field">
-      {label}
-      <input
-        aria-label={label}
-        disabled={managed}
-        value={change?.text ?? String(value ?? "")}
-        placeholder={managed ? "由宿主管理" : (placeholder ?? "使用原生规则")}
-        onChange={(e) => {
-          const text = e.target.value,
-            v = text.trim();
-          if (!v) form.set(path, undefined, text);
-          else if (!numeric) form.set(path, v, text);
-          else if (Number.isFinite(Number(v)) && Number(v) >= 0)
-            form.set(path, Number(v), text);
-          else form.set(path, undefined, text, "请输入非负有限数值。");
-        }}
-      />
+    <div className="field">
+      <label className="field">
+        {label}
+        <input
+          aria-label={label}
+          disabled={managed}
+          value={change?.text ?? String(value ?? "")}
+          placeholder={managed ? "由宿主管理" : (placeholder ?? "使用原生规则")}
+          onChange={(e) => {
+            const text = e.target.value,
+              v = text.trim();
+            if (!v) form.set(path, undefined, text);
+            else if (!numeric) form.set(path, v, text);
+            else if (Number.isFinite(Number(v)) && Number(v) >= 0)
+              form.set(path, Number(v), text);
+            else form.set(path, undefined, text, "请输入非负有限数值。");
+          }}
+        />
+      </label>
+      {restore && value !== undefined && (
+        <button
+          type="button"
+          disabled={managed}
+          onClick={() => form.set(path, undefined)}
+        >
+          恢复「{label}」默认值
+        </button>
+      )}
       {change?.error && <small role="alert">{change.error}</small>}
-    </label>
+    </div>
   );
 }
 function Choice({
@@ -190,12 +203,14 @@ export function ModelParameters({
           form={form}
           path={["contextWindow"]}
           label="上下文窗口"
+          restore
           numeric
         />
         <TextField
           form={form}
           path={["maxTokens"]}
           label="最大输出 token"
+          restore
           numeric
         />
         <Choice

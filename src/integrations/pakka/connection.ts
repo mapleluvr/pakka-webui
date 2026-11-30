@@ -31,7 +31,7 @@ export interface PakkaConnection {
   subscribePeopleSettings(listener: () => void): () => void;
 }
 
-function csrf(): string | null {
+export function csrf(): string | null {
   return (
     document.cookie
       .split(";")
@@ -51,6 +51,8 @@ export async function connectPakka(
     endpoint: `${origin}/pakka-webui/rpc`,
     csrf,
   });
+  const probe = () =>
+    createPocketClient({ endpoint: `${origin}/pakka-webui/rpc`, csrf });
   const hello = await workbench.request({ op: "hello" }, { signal });
   if (hello.kind !== "hello") throw new Error("Pakka 身份握手未得到确认。");
   const binding = {
@@ -92,6 +94,20 @@ export async function connectPakka(
     }
     return result;
   }
+  // A view can verify its connection while other panels are reading or saving.
+  // hello advances a PocketClient's binding generation, so probe on an independent client.
+  async function verifyProbe(
+    client: PocketClient,
+    options?: Parameters<PocketClient["request"]>[1],
+  ) {
+    const result = checkServer(await client.request({ op: "hello" }, options));
+    if (result.kind !== "hello" || result.person.id !== helloPerson) {
+      expired("登录身份已变化，请重新连接。");
+      throw new Error("登录身份已变化。");
+    }
+    return result;
+  }
+  const helloPerson = hello.person.id;
   const extensions = createExtensionClient({
     ...binding,
     endpoint: `${origin}/pakka-webui/extensions/rpc`,
@@ -151,11 +167,46 @@ export async function connectPakka(
     signal,
     workbench: {
       request: (command, options) =>
-        guarded(async () =>
-          checkServer(await workbench.request(command, options)),
-        ),
+        guarded(async () => {
+          if (command.op === "hello") return verifyProbe(probe(), options);
+          const result = checkServer(await workbench.request(command, options));
+          if (
+            !signal.aborted &&
+            ([
+              "navigation.updated",
+              "metadata",
+              "reference",
+              "session.state",
+              "managed.session",
+            ].includes(result.kind) ||
+              (result.kind === "navigation.operation" && result.receipt) ||
+              (result.kind === "conversation.operation" && result.result))
+          )
+            window.dispatchEvent(
+              new CustomEvent("pakka-workspace-changed", {
+                detail: hello.person.id,
+              }),
+            );
+          return result;
+        }),
       reconnect: (options) =>
-        guarded(async () => checkServer(await workbench.reconnect(options))),
+        guarded(async () => {
+          const client = probe();
+          await verifyProbe(client, options);
+          const list = checkServer(
+            await client.request({ op: "list" }, options),
+          );
+          if (
+            list.kind !== "list" ||
+            new Set(
+              list.conversations.map((r) =>
+                JSON.stringify([r.sessionId, r.conversationId]),
+              ),
+            ).size !== list.conversations.length
+          )
+            throw new Error("对话列表未得到确认。");
+          return list;
+        }),
     },
     services: protectedServices,
     extensions: {

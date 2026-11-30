@@ -16,6 +16,31 @@
 
 应用入口、开发服务器和实际功能切片见[应用开发](APPLICATION.md)。这些目录由实际消费者形成，各层保持直接入口，无需增加没有用途的转导出。
 
+## API 2：入口、驻留与自定义浮层
+
+新插件使用 `api: 2`，runtime 保持 `react19-astryx0.7.15`。`metadata` 必填 `description`、`publisher`、`source`、`interaction`、`capabilities`，各字段为非空有限文本。`views` 可为空；`entries` 和 `residents` 分别可选。API 1 继续加载既有声明，管理页标记待完善的元信息。
+
+```tsx
+export const plugin = defineUiPlugin({
+  api: 2, runtime: "react19-astryx0.7.15",
+  id: "reports", title: "Reports", version: "1.0.0",
+  metadata: { description: "发现汇报", publisher: "Example", source: "@example/reports", interaction: "驻留图标打开汇报", capabilities: "读取已授权报告" },
+  views: [{ id: "report", title: "汇报", placement: "custom", render: Report }],
+  residents: [{ id: "indicator", title: "发现提示", render: Indicator }],
+  entries: [{ id: "reports", title: "汇报", location: "workbench", run: async ({ ui }) => { await ui.open({ plugin: ui.pluginId, view: "report" }); } }],
+});
+```
+
+`entries.location` 为 conversation/workbench/settings；settings 表示统一插件元信息页内的配置动作。动作与 view 独立，可以改变插件状态或打开自绘界面。API 2 的 view 不会自动出现在标准导航中。Pakka manifest 用 `interface` 引用 view，或用 `export` 指定接收 `UiViewProps<ExtensionServiceBinding>` 的函数，两者择一；app/conversation scope 同时约束入口与其资源。
+
+`residents` 在 publication 装载时挂载。Pakka manifest 的 app 驻留跨页面保留，conversation 驻留绑定原对话界面作用域；单独打开插件页面使用独立资源作用域且不重复挂载 conversation residents。停用、换版、身份结束和资源释放会 abort、卸载并清理。驻留组件应在 React effect 或 `ui.onDispose` 注销监听、订阅与计时器，并用 `ui.signal` 取消可取消读取。
+
+`custom` 在共享主题下的非模态浮层根呈现，宿主根无背景或 focus trap，采用统一 z-index 45；模态 Dialog 继续由 Astryx Layer 协调。插件设置自身位置、尺寸、指针接收、可访问名称、键盘/关闭与焦点恢复；应约束在可视区域内。直接子组件默认接收指针，透明全屏布局应自行设置 `pointer-events`。插件可直接复用公开 Astryx Layer/Dialog，无需采用宿主 panel/sheet 的固定外观。共享浏览器运行时仅面向受信任插件。
+
+`ui.getLocation()` / `ui.subscribeLocation(listener)` 读取当前活动页面的 instanceId、plugin、view、title 和可选原资源；`useUiLocation()` 从 `@pakka/webui-sdk/react` 订阅相同状态。`ui.resource` 始终表示该实例原资源。切换阅读目标不会改写既有报告来源，也不会改变服务绑定或授予权限。旧 context 在释放后拒绝操作。
+
+独立例子见 `examples/resident-ui`：不登记 Conversation 菜单，通过驻留图标显示示例发现，自行决定拖动、面板和已读规则。示例只生成浏览器内演示数据，未实现 Memo/Patchouli 服务。
+
 ## 一个纯 UI 插件
 
 ```tsx
@@ -62,6 +87,8 @@ Conversation 与扩展从同一公开入口消费 `UiIcon`，`UiIconName` 是可
 | 展开方向、完成、错误、停止、进行中     | `chevron`、`check`、`error`、`stop`、`spinner`        |
 | 复制、展开阅读、更多、搜索             | `copy`、`expand`、`more`、`search`                    |
 | 置顶、来源链接                         | `pin`、`link`                                         |
+| 文件夹、已打开页面、工作台、设置、对话 | `folder`、`panels`、`grid`、`settings`、`chat`        |
+| 删除、下箭头、关闭、菜单、刷新         | `trash`、`chevronDown`、`close`、`menu`、`refresh`    |
 
 ```tsx
 import { UiIcon } from "@pakka/webui-sdk/icons";
@@ -90,6 +117,8 @@ function SearchButton({ onSearch }: { onSearch(): void }) {
 ```
 
 图标默认 24×24px，使用 `currentColor`，不自带主题、动画或点击行为。它是装饰性的（`aria-hidden`、不可聚焦）：与可见文字并排时由文字表达含义，独立图标按钮则由按钮提供可访问名称、键盘焦点和至少 44×44px 命中区域。也可将 `<UiIcon />` 传给 Astryx `IconButton` 的 `icon`，由 `label` 提供名称。
+
+新增图标先检查此共享集合和 Astryx 已有图形，按实际尺寸核对线宽、视觉中心与留白。适合既有风格的图形集中复用；新增图形进入同一集合，页面只选择语义名称。设置齿轮沿用 Conversation 的既有图形并在 24×24 viewBox 中居中，侧栏与对话设置共享同一来源。
 
 安装含此入口的 SDK 取得类型；使用前核对目标宿主的 `manifest.imports` 含 `@pakka/webui-sdk/icons`，并按下文规则将该子路径、React/JSX runtime 等设为 external。不要导入 Conversation 源码，也不要在扩展包内打包另一份共享运行时。
 
@@ -126,7 +155,7 @@ Pakka 接入层核对服务提供的 WebUI publication 后驱动这项清理；B
 
 ## 依赖、external 和浏览器解析
 
-当前共享组合由锁文件固定：React/ReactDOM 19.3.1、Astryx Core 与 Neutral 0.7.15、StyleX runtime 0.19.2。SDK 的接口版本是 `api: 1`，runtime id 为 `react19-astryx0.7.15`；它们不是服务 API 或文件 hash。
+当前共享组合由锁文件固定：React/ReactDOM 19.3.1、Astryx Core 与 Neutral 0.7.15、StyleX runtime 0.19.2。SDK 接受既有 `api: 1` 与提供独立入口/驻留的 `api: 2`，runtime id 为 `react19-astryx0.7.15`；它们不是服务 API 或文件 hash。
 
 当前共享运行时、应用开发和插件构建都使用 production React 与 `react/jsx-runtime`，开发服务器采用完整重载。不能把 development JSX emission 与这份 runtime 混用；上游 production `react/jsx-dev-runtime` 不提供可调用的 jsxDEV。需要 development 模式时，应整体构建匹配的共享组合。
 

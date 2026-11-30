@@ -2,7 +2,17 @@
 
 Pakka 的独立 WebUI 与通用 UI 插件宿主。采用的产品与架构见 [WebUI state](state/webui.md)，运行入口见 [README](../README.md)与[应用开发](development/APPLICATION.md)，插件能力见 [UI SDK](development/UI-SDK.md)。
 
+界面设计先读 [A/B 试作方法](development/AB-PROTOTYPING.md)：独立交互原型、真实页面对照、视觉证据与实施交接。
+
 ## 当前交付
+
+[插件自主交互与统一管理](changes/plugin-ui.md)：按需登记对话菜单与工作台入口，独立驻留 UI、自定义浮层及元信息管理；UI API 2 与旧声明可读兼容。
+
+[紧凑对话目录](changes/conversation-directory.md)：逐项概要、按需身份详情与操作窗口，保留所属 Session、个人分类和原请求核对。
+
+[提供商目录与账户](changes/provider-accounts.md)：内置与自定义提供商共享模型列表，详情分别承载原生认证、目录覆盖和本地模型定义。
+
+[Conversation 用量](changes/conversation-usage.md)：主 Conversation 的原调用报告、输入/缓存曲线、联动范围与原回复定位。Dynamite 设置通过独立领域插件接入。
 
 [模型配置参考](changes/model-reference.md)：模型编辑页搜索 pi.dev、比较来源、选择字段、应用与撤销草稿，沿用配置保存流程。
 
@@ -38,7 +48,7 @@ Pakka 的独立 WebUI 与通用 UI 插件宿主。采用的产品与架构见 [W
 
 ## 保留范围与后续
 
-- Provider `/login` 与新的 API key/OAuth 交互继续延期，已有服务凭据的安全和恢复检查保留。
+- Conversation 的 `/login` 命令延期；内置提供商通过设置中的「账户与连接」登录。
 - 语音草稿的预览、插入与生命周期已验证；本机无录音设备，用户授权跳过真实录音，原生识别质量仍未验证。
 - 原生推送、Windows 显示/点击与撤权清理已实测。worker 字节更新/回退覆盖旧读取取消；换版后正文仍送达旧实例的分支未覆盖。
 - Windows 深目录的私密 ACL 校验限制仍存在；维护恢复在短隔离目录通过，完整 release 的平台跳过与分轮结果明确保留。

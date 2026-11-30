@@ -1,0 +1,50 @@
+{
+  "api": 1,
+  "id": "resident-reports-example",
+  "version": "1.0.0",
+  "title": "发现汇报示例",
+  "metadata": {
+    "description": "独立演示插件驻留图标、自定义汇报面板及工作台入口。",
+    "publisher": "Pakka WebUI SDK examples",
+    "source": "@example/resident-reports",
+    "interaction": "图标可以拖动。收到示例发现时亮点；点击图标后由本插件决定何时清除提示。",
+    "capabilities": "仅在当前浏览器生成示例数据；不读取会话消息，不执行模型或工具。"
+  },
+  "facets": {
+    "webui": {
+      "entry": "index.js",
+      "publicDir": "public",
+      "api": 2,
+      "runtime": "react19-astryx0.7.15"
+    }
+  },
+  "actions": [],
+  "commands": [],
+  "entries": [
+    {
+      "id": "reports",
+      "title": "发现汇报示例",
+      "location": "workbench",
+      "scope": "app",
+      "export": "OpenReports"
+    }
+  ],
+  "residents": [
+    {
+      "id": "indicator",
+      "title": "发现提示",
+      "scope": "app",
+      "export": "Indicator"
+    }
+  ],
+  "interfaces": [
+    {
+      "id": "report",
+      "title": "发现汇报",
+      "slot": "custom",
+      "scope": "app",
+      "export": "Report",
+      "navigation": false
+    }
+  ]
+}

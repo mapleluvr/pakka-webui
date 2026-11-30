@@ -1,3 +1,4 @@
+import { ConversationUsage, UsageIcon } from "./ConversationUsage.js";
 import { NotebookTool } from "./notebook/NotebookTool.js";
 import type { EntryRef, SourceAction } from "./notebook/source-actions.js";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -43,9 +44,13 @@ export function ConversationView({
   contributions,
   onTitle,
 }: UiViewProps<PakkaConnection> & {
-  contributions?: (target: AgentRef) => ReactNode;
+  contributions?: (target: AgentRef, menuTarget: HTMLElement) => ReactNode;
   onTitle?(name: string): void;
 }) {
+  const [menuTarget, setMenuTarget] = useState<HTMLDivElement | null>(null);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const usageTrigger = useRef<HTMLButtonElement>(null);
+  function closeUsage() {setUsageOpen(false);requestAnimationFrame(()=>usageTrigger.current?.focus({preventScroll:true}));}
   const [settingsTarget, setSettingsTarget] = useState<HTMLDivElement | null>(
     null,
   );
@@ -154,6 +159,7 @@ export function ConversationView({
           )}
         </div>
         <div className="conversation-top-actions">
+          <button ref={usageTrigger} className="reader-action usage-desktop-entry" type="button" title="用量与调用" aria-label="用量与调用" onClick={()=>setUsageOpen(true)}><UsageIcon/></button>
           <ReadingWidth preference={readingWidth} />
           <div ref={setSearchTarget} className="conversation-search-controls" />
           <button
@@ -196,12 +202,13 @@ export function ConversationView({
           <details className="conversation-reference">
             <summary
               className="reader-action"
-              aria-label="会话标识"
-              title="会话标识"
+              aria-label="对话操作"
+              title="对话操作"
             >
               <MoreIcon />
             </summary>
             <div className="reference-content">
+              <button className="reader-action usage-mobile-entry" type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");setUsageOpen(true);}}><UsageIcon/>用量与调用</button>
               <button
                 className="reader-action"
                 type="button"
@@ -210,6 +217,7 @@ export function ConversationView({
                 <ReadingIcon name="refresh" />
                 刷新对话记录
               </button>
+              <div ref={setMenuTarget} />
               <h2>会话标识</h2>
               <p className="identifier">Session {reference.sessionId}</p>
               <p className="identifier">
@@ -220,6 +228,7 @@ export function ConversationView({
           </details>
         </div>
       </header>
+      {resolution?.status === "loaded" && menuTarget && contributions?.(resolution.target, menuTarget)}
       <section
         ref={scroll}
         className="conversation-reading"
@@ -236,7 +245,6 @@ export function ConversationView({
                   target={resolution.target}
                 />
               )}
-              {contributions?.(resolution.target)}
             </div>
           )}
           {locationError && <p role="alert">{locationError}</p>}
@@ -375,6 +383,7 @@ export function ConversationView({
           </div>
         </footer>
       )}
+      {usageOpen && <ConversationUsage ui={ui} connection={bindings} reference={reference} title={title} close={closeUsage} locate={source=>{closeUsage();void locate(source);}}/>}
     </ConversationPanelHost>
   );
 }

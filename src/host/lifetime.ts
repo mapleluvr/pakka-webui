@@ -4,11 +4,14 @@ import type {
   ResourceResolution,
   SurfacePlacement,
   UiContext,
+  UiLocation,
   UiNotice,
   ViewTarget,
 } from "../sdk/contracts.js";
 
 export interface UiPorts {
+  getLocation?(): UiLocation | null;
+  subscribeLocation?(listener: () => void): () => void;
   notice(notice: UiNotice, owner: string): void;
   open(
     target: ViewTarget,
@@ -58,6 +61,22 @@ export function createUiInstance(
       ? { resource: Object.freeze({ ...identity.resource }) }
       : {}),
     signal: controller.signal,
+    getLocation() {
+      active();
+      return ports.getLocation?.() ?? null;
+    },
+    subscribeLocation(listener: () => void) {
+      active();
+      const unsubscribe =
+        ports.subscribeLocation?.(() => {
+          if (!controller.signal.aborted) listener();
+        }) ?? (() => {});
+      cleanups.add(unsubscribe);
+      return () => {
+        cleanups.delete(unsubscribe);
+        unsubscribe();
+      };
+    },
     notice(notice: UiNotice) {
       active();
       ports.notice(notice, owner);

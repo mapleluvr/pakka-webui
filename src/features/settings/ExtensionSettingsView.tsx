@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import type { UiRegistry } from "../../host/registry.js";
+import type { PakkaExtensions } from "../../integrations/pakka/extensions.js";
+import { PluginManager } from "./PluginManager.js";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog } from "@astryxdesign/core/Dialog";
 import {
@@ -26,19 +29,15 @@ import {
 
 export interface ExtensionSettingsBindings {
   readonly connection: PakkaConnection;
+  readonly registry: UiRegistry;
+  readonly extensions: PakkaExtensions;
   synchronize(): Promise<void>;
 }
-const facets: readonly ExtensionFacet[] = [
-  "backend",
-  "agent",
-  "webui",
-  "client",
-];
 const names: Record<ExtensionFacet, string> = {
-  backend: "Backend",
-  agent: "Agent",
-  webui: "WebUI",
-  client: "Client",
+  backend: "后台服务",
+  agent: "Agent 工具与指令",
+  webui: "网页界面",
+  client: "客户端接入",
 };
 const phases = { ready: "已启用", disabled: "已停用", unknown: "状态未知" };
 const actions: Record<ExtensionFacetControl["action"], string> = {
@@ -89,6 +88,7 @@ function FacetCard({
           ? { action, registration }
           : undefined,
     );
+    if (!ui.signal.aborted && !connection.signal.aborted) await refresh();
     if (done && !ui.signal.aborted && !connection.signal.aborted) {
       setAction(null);
       setDisplayPending(false);
@@ -320,68 +320,40 @@ export function ExtensionSettingsView(
       revision.current++;
     };
   }, [connection, ui]);
-  const extensions = [...new Set(items.map((item) => item.extension))].sort();
+  const pending = pendingFacetIdentities(connection);
   return (
-    <div className="flow">
+    <div className="plugin-settings flow">
       <div className="feature-heading">
         <div>
           <p className="eyebrow">SETTINGS</p>
-          <h1>扩展与 facets</h1>
+          <h1>插件</h1>
         </div>
         <Button
-          label={loading ? "正在读取扩展…" : "刷新扩展状态"}
+          label={loading ? "正在读取…" : "刷新状态"}
           isDisabled={loading}
-          onClick={() => {
-            void refresh();
-          }}
+          onClick={() => void refresh()}
         />
       </div>
-      <p className="muted">
-        分别控制可信宿主已批准的扩展能力。配置范围为当前 Pakka 实例。
-      </p>
-      {readAt !== null && (
-        <p className="muted">
-          状态读取于 {new Date(readAt).toLocaleTimeString()}。
-        </p>
-      )}
+      <p className="muted">查看插件信息、使用入口与能力状态。</p>
       {error && (
         <p role="alert" className="error-text">
           {error}
+          {readAt !== null &&
+            " · 保留 " + new Date(readAt).toLocaleTimeString() + " 的状态"}
         </p>
       )}
-      {!loading && !items.length && !error && <p>当前没有已批准的扩展。</p>}
-      {extensions.map((extension) => {
-        const members = items.filter((item) => item.extension === extension);
-        return (
-          <section
-            key={extension}
-            className="flow"
-            aria-label={`扩展 ${extension}`}
-          >
-            <div>
-              <h2>
-                {members.find((item) => item.registration)?.registration
-                  ?.manifest.title ?? extension}
-              </h2>
-              <p className="muted identifier">{extension}</p>
-            </div>
-            <div className="form-grid">
-              {[...members]
-                .sort(
-                  (a, b) => facets.indexOf(a.facet) - facets.indexOf(b.facet),
-                )
-                .map((item) => (
-                  <FacetCard
-                    key={JSON.stringify([extension, item.facet])}
-                    {...props}
-                    item={item}
-                    refresh={() => refresh()}
-                  />
-                ))}
-            </div>
-          </section>
-        );
-      })}
+      {!loading && !items.length && !pending.length && !error && (
+        <p>当前没有已批准的插件。</p>
+      )}
+      <PluginManager
+        items={items}
+        pending={pending}
+        ui={ui}
+        bindings={bindings}
+        controls={(item) => (
+          <FacetCard {...props} item={item} refresh={() => refresh()} />
+        )}
+      />
     </div>
   );
 }
