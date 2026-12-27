@@ -21,7 +21,7 @@ npm run build
 | `dist/runtime/asset-manifest.json` | 文件身份、模块映射、默认 CSS 和兼容需求；此共享运行时产物的 `entry` 为 `null` |
 | `dist/runtime/BUILD.json`          | 本地构建摘要，不是浏览器服务入口                                              |
 | `dist/app/`                        | 含 HTML 入口、应用与共享模块的完整静态制品                                    |
-| `dist/app/asset-manifest.json`     | 资产 schema 2、文件 hash、服务需求和精确 CSP 样式许可                         |
+| `dist/app/asset-manifest.json`     | 资产格式、文件 hash、服务需求和精确 CSP 样式许可                              |
 
 默认主题消费上游预构建 `@astryxdesign/theme-neutral/built` 与静态 CSS，使用其支持的系统字体 fallback，不自动访问远程字体服务。自定义静态主题使用上游 theme build 流程；未构建主题的运行时样式注入不适用于当前严格 CSP。
 
