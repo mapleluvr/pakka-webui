@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PocketRemoteError } from "@pakka/client/pocket";
 import type { UiContext } from "@pakka/webui-sdk";
 import type { PocketMessage } from "@pakka/protocol/pocket";
 import type { ConversationReference } from "@pakka/protocol/webui";
@@ -206,22 +207,29 @@ export function ConversationUsage({
   locate: (source: EntryRef) => void;
 }) {
   const [rows, setRows] = useState<Call[]>([]),
-    [older, setOlder] = useState<string | null>(null),
-    [busy, setBusy] = useState(false),
+    [coverage, setCoverage] = useState<{
+      complete: boolean;
+      before?: string;
+    } | null>(null),
+    [busy, setBusy] = useState(true),
     [error, setError] = useState("");
-  const [unknownRecords, setUnknownRecords] = useState(0),
+  const [unknownRecords, setUnknownRecords] = useState(new Set<string>()),
     [includeInherited, setIncludeInherited] = useState(false),
     [range, setRange] = useState<[string, string] | null>(null),
     [active, setActive] = useState<string | null>(null),
     [filter, setFilter] = useState("all"),
     [query, setQuery] = useState(""),
     [tableLimit, setTableLimit] = useState(50);
-  const controller = useRef<AbortController | null>(null),
-    cursor = useRef<string | null>(null),
-    pending = useRef(false);
-  async function load(reset = false) {
-    if (pending.current) return;
-    pending.current = true;
+  const controller = useRef<AbortController | null>(null);
+  function clearHistory() {
+    setRows([]);
+    setUnknownRecords(new Set());
+    setCoverage(null);
+    setRange(null);
+    setActive(null);
+  }
+  async function load(before?: string) {
+    if (controller.current) return;
     setBusy(true);
     setError("");
     const c = new AbortController();
@@ -235,9 +243,7 @@ export function ConversationUsage({
           options: {
             limit: 64,
             maxBytes: 262144,
-            ...(!reset && cursor.current
-              ? { beforeEntryId: cursor.current }
-              : {}),
+            ...(before ? { beforeEntryId: before } : {}),
           },
         },
         { signal },
@@ -254,42 +260,56 @@ export function ConversationUsage({
       const calls = messages.filter(
         (row): row is Call => row.role === "assistant" && !!row.call,
       );
-      const unseen = messages.filter(
-        (row) => row.role === "assistant" && !row.call,
-      ).length;
+      const unseen = messages
+        .filter((row) => row.role === "assistant" && !row.call)
+        .map((row) => row.id);
       setRows((previous) => {
         const ids = new Set(calls.map((row) => row.id));
-        return reset
-          ? calls
-          : [...calls, ...previous.filter((row) => !ids.has(row.id))];
+        return before
+          ? [...calls, ...previous.filter((row) => !ids.has(row.id))]
+          : calls;
       });
-      setUnknownRecords((n) => (reset ? 0 : n) + unseen);
-      const next =
-        page.entriesTruncated &&
-        page.olderBeforeId &&
-        page.olderBeforeId !== cursor.current
-          ? page.olderBeforeId
-          : null;
-      cursor.current = next;
-      setOlder(next);
-      if (reset) {
+      setUnknownRecords(
+        (known) => new Set(before ? [...known, ...unseen] : unseen),
+      );
+      // Compare only with this request's cursor. A refresh starts at the newest page.
+      setCoverage({
+        complete: !page.entriesTruncated,
+        before:
+          page.entriesTruncated && page.olderBeforeId !== before
+            ? page.olderBeforeId
+            : undefined,
+      });
+      if (!before) {
         setRange(null);
         setActive(null);
       }
     } catch (reason) {
       if (!signal.aborted) {
-        setError(reason instanceof Error ? reason.message : "无法读取调用记录");
-        setRows([]);
-        setUnknownRecords(0);
+        const transient =
+          reason instanceof PocketRemoteError &&
+          (reason.code === "UNKNOWN" || reason.code === "CAPACITY");
+        if (!transient) clearHistory();
+        setError(
+          transient && coverage
+            ? "本次读取未完成，保留上次已载入的记录。"
+            : "无法读取调用记录，请核对连接和访问权限后刷新。",
+        );
       }
     } finally {
-      if (!signal.aborted) setBusy(false);
-      pending.current = false;
+      if (controller.current === c) {
+        controller.current = null;
+        if (!signal.aborted) setBusy(false);
+      }
     }
   }
   useEffect(() => {
-    void load(true);
-    return () => controller.current?.abort();
+    clearHistory();
+    void load();
+    return () => {
+      controller.current?.abort();
+      controller.current = null;
+    };
   }, [ui, connection, reference]);
   const own = useMemo(
     () => rows.filter((row) => includeInherited || !row.call.inherited),
@@ -353,15 +373,25 @@ export function ConversationUsage({
           <h1 id="usage-heading">用量与调用</h1>
           <span>Conversation · 已持久保存的模型响应</span>
         </div>
-        <button onClick={() => void load(true)} disabled={busy}>
+        <button onClick={() => void load()} disabled={busy}>
           刷新
         </button>
       </header>
       <div className="usage-page-body">
         <div className="usage-scope">
           <span>
-            {older ? "历史尚未读完" : "已读至历史起点"} · 已载入 {own.length}{" "}
-            次调用
+            {!coverage ? (
+              busy ? (
+                "正在读取历史"
+              ) : (
+                "尚未确认历史范围"
+              )
+            ) : (
+              <>
+                {coverage.complete ? "已读至历史起点" : "历史尚未读完"} · 已载入{" "}
+                {own.length} 次调用
+              </>
+            )}
             {rows.some((row) => row.call.inherited)
               ? ` · ${rows.filter((row) => row.call.inherited).length} 次来自分叉前历史`
               : ""}
@@ -379,12 +409,36 @@ export function ConversationUsage({
           </label>
         </div>
         {error && <p role="alert">{error}</p>}
-        {unknownRecords > 0 && (
+        {unknownRecords.size > 0 && (
           <p className="usage-note">
-            另有 {unknownRecords}{" "}
+            另有 {unknownRecords.size}{" "}
             条旧助手记录没有调用元数据，无法还原为完整请求明细。
           </p>
         )}
+        {coverage && renderCalls()}
+        <footer className="usage-pagination">
+          {busy ? (
+            <span role="status">正在读取…</span>
+          ) : coverage?.before ? (
+            <button onClick={() => void load(coverage.before)}>
+              读取更早历史
+            </button>
+          ) : coverage ? (
+            <span>
+              {coverage.complete
+                ? "已到达历史起点"
+                : "暂时无法继续向前读取，请刷新。"}
+            </span>
+          ) : null}
+          <span>读取和筛选不会发送模型请求。</span>
+        </footer>
+      </div>
+    </section>
+  );
+
+  function renderCalls() {
+    return (
+      <>
         <div className="usage-metrics">
           <article>
             <span>已知累计 Token</span>
@@ -608,17 +662,7 @@ export function ConversationUsage({
             </button>
           )}
         </section>
-        <footer className="usage-pagination">
-          {busy ? (
-            <span role="status">正在读取…</span>
-          ) : older ? (
-            <button onClick={() => void load()}>读取更早历史</button>
-          ) : (
-            <span>已到达历史起点</span>
-          )}
-          <span>读取和筛选不会发送模型请求。</span>
-        </footer>
-      </div>
-    </section>
-  );
+      </>
+    );
+  }
 }
